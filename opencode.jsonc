@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "unity": {
+        "type": "local",
+        "command": [
+          "C:\\Users\\ULP\\AppData\\Local\\Unity\\bin\\unity.exe",
+          "mcp",
+          "--project-path",
+          "C:\\Users\\ULP\\Emergency_squad"
+        ]
+      }
+    }
+  }
+}

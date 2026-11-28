@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "unity": {
+      "type": "stdio",
+      "command": "C:\\Users\\ULP\\AppData\\Local\\Unity\\bin\\unity.exe",
+      "args": [
+        "mcp",
+        "--project-path",
+        "C:\\Users\\ULP\\Emergency_squad"
+      ]
+    }
+  }
+}
