@@ -8,7 +8,7 @@ public class AccidentAutoCutscene : MonoBehaviour
     public Transform player;
 
     [Header("Settings")]
-    public float startDelay = 0.5f;
+    public float startDelay = 1.5f;
     public float approachTime = 3.5f;
     public float heightOffset = 0f;
     public float playerDistance = 12f;
@@ -20,7 +20,7 @@ public class AccidentAutoCutscene : MonoBehaviour
 
     Level2Manager mgr;
     Vector3 c, axis, side;
-    Transform hitCar, ambulance, police, policeB, beacon, marker, kit;
+    Transform hitCar, ambulance, police, policeB, kit;
     Person victim, driverP, officerA, officerB1, officerB2;
     Camera cutCam, playerCam;
     List<Renderer> redLights = new List<Renderer>();
@@ -69,13 +69,6 @@ public class AccidentAutoCutscene : MonoBehaviour
         officerB1.root.gameObject.SetActive(false);
         officerB2 = BuildOfficer();
         officerB2.root.gameObject.SetActive(false);
-
-        GameObject b = new GameObject("Beacon");
-        beacon = b.transform;
-        Part(beacon, PrimitiveType.Cylinder, new Vector3(0, 12f, 0), new Vector3(0.5f, 12f, 0.5f), new Color(1f, 0.1f, 0.1f));
-        marker = Part(beacon, PrimitiveType.Cube, new Vector3(0, 3.4f, 0), new Vector3(0.6f, 0.6f, 0.6f), new Color(1f, 0.2f, 0.2f)).transform;
-        marker.localRotation = Quaternion.Euler(45, 0, 45);
-        b.SetActive(false);
 
         Vector3 focus = c + axis * 1.5f + Vector3.up;
         GameObject camGO = new GameObject("CutsceneCamera");
@@ -218,15 +211,13 @@ public class AccidentAutoCutscene : MonoBehaviour
             yield return null;
         }
 
-        // 3) driver gets out, beacon shows where the patient is
+        // 3) driver gets out of the car
         yield return new WaitForSeconds(0.8f);
         driverP.root.position = hitCar.position - side * 2.7f - axis * 0.4f;
         Vector3 look = victim.root.position - driverP.root.position;
         look.y = 0f;
         driverP.root.rotation = Quaternion.LookRotation(look);
         driverP.root.gameObject.SetActive(true);
-        beacon.position = victim.root.position;
-        beacon.gameObject.SetActive(true);
         yield return new WaitForSeconds(1.8f);
 
         // 4) NOW the player appears near the accident
@@ -297,6 +288,11 @@ public class AccidentAutoCutscene : MonoBehaviour
         Part(m, PrimitiveType.Cube, new Vector3(-0.12f, 0.5f, 0f), new Vector3(0.25f, 0.05f, 0.25f), new Color(0.85f, 0.1f, 0.1f));
     }
 
+    public void ShowCollar()
+    {
+        Part(victim.model, PrimitiveType.Cylinder, new Vector3(0, 1.5f, 0), new Vector3(0.26f, 0.06f, 0.26f), new Color(0.95f, 0.85f, 0.65f));
+    }
+
     public void ShowBlanket()
     {
         Part(victim.model, PrimitiveType.Cube, new Vector3(0, 1.15f, 0.2f), new Vector3(0.75f, 0.85f, 0.14f), new Color(0.78f, 0.82f, 0.88f));
@@ -311,7 +307,6 @@ public class AccidentAutoCutscene : MonoBehaviour
     public void TakePatient()
     {
         victim.root.gameObject.SetActive(false);
-        beacon.gameObject.SetActive(false);
         if (kit != null) kit.gameObject.SetActive(false);
         StartCoroutine(AmbulanceLeaves());
     }
@@ -464,18 +459,10 @@ public class AccidentAutoCutscene : MonoBehaviour
         ambulance.gameObject.SetActive(false);
     }
 
-    // ------------------------------------------------------------ UPDATE (spin marker, flash lights)
+    // ------------------------------------------------------------ UPDATE (flash lights)
 
     void Update()
     {
-        if (marker != null && marker.gameObject.activeInHierarchy)
-        {
-            marker.Rotate(0, 120f * Time.deltaTime, 0, Space.World);
-            Vector3 p = marker.localPosition;
-            p.y = 3.4f + Mathf.Sin(Time.time * 3f) * 0.3f;
-            marker.localPosition = p;
-        }
-
         if (ambulance.gameObject.activeSelf || police.gameObject.activeSelf || policeB.gameObject.activeSelf)
         {
             flashTimer += Time.deltaTime;
