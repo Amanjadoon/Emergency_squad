@@ -63,8 +63,10 @@
     <Compile Include="Assets\Scripts\level 2\Level2Manager.cs" />
     <Compile Include="Assets\Scripts\main menu\LevelSelect.cs" />
     <Compile Include="Assets\StylizedCore\StylizedWoodMonsters\URP\AnimationGallery\Scripts\Core\UniversalAnimationViewer.cs" />
+    <Compile Include="Assets\empty.cs" />
     <Compile Include="Assets\Scripts\level 1\MissionChecklistUI.cs" />
     <Compile Include="Assets\MissionManager.cs" />
+    <Compile Include="Assets\Scripts\level 2\Level2CompleteUI.cs" />
     <Compile Include="Assets\Scripts\level 2\AccidentCutscene.cs" />
     <Compile Include="Assets\StylizedCore\StylizedWoodMonsters\URP\AnimationGallery\Scripts\Camera\ViewerCameraController.cs" />
     <Compile Include="Assets\Scripts\level 2\AccidentAutoCutscene.cs" />

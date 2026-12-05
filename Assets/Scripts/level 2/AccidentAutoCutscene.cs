@@ -230,7 +230,7 @@ public class AccidentAutoCutscene : MonoBehaviour
     void PlacePlayer()
     {
         if (player == null) return;
-        Vector3 p = c + side * playerDistance - axis * 3f;
+        Vector3 p = c + side * (playerDistance + 2f) - axis * 6f;
         p.y = c.y + 0.1f;
         CharacterController cc = player.GetComponent<CharacterController>();
         if (cc != null) cc.enabled = false;
@@ -582,7 +582,10 @@ public class AccidentAutoCutscene : MonoBehaviour
         Part(p.legR, PrimitiveType.Cube, new Vector3(0, -0.82f, 0.05f), new Vector3(0.2f, 0.08f, 0.3f), new Color(0.05f, 0.05f, 0.05f));
         Part(p.armL, PrimitiveType.Capsule, new Vector3(0, -0.3f, 0), new Vector3(0.14f, 0.3f, 0.14f), shirt);
         Part(p.armR, PrimitiveType.Capsule, new Vector3(0, -0.3f, 0), new Vector3(0.14f, 0.3f, 0.14f), shirt);
-
+CapsuleCollider bodyCollider = root.AddComponent<CapsuleCollider>();
+bodyCollider.center = new Vector3(0f, 0.9f, 0f);
+bodyCollider.radius = 0.35f;
+bodyCollider.height = 1.8f;
         p.root = root.transform;
         p.model = m;
         return p;
@@ -616,7 +619,6 @@ public class AccidentAutoCutscene : MonoBehaviour
         r.material.color = color;
         r.material.SetFloat("_Smoothness", 0.6f);
         r.material.SetFloat("_Glossiness", 0.6f);
-        Destroy(g.GetComponent<Collider>());
         return g;
     }
 }

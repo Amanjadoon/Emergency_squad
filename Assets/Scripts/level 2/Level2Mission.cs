@@ -1,335 +1,365 @@
 
 using System.Collections;
-using UnityEngine.SceneManagement;
 using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 
-public partial class Level2Manager : MonoBehaviour
+public partial class Level2Manager
 {
+    // ------------------------------------------------------------ CHECKLIST
+
     void Tick(int index)
     {
         if (index < 0 || index >= checklistItems.Count) return;
 
         CheckItem item = checklistItems[index];
-
         if (item.done) return;
 
         item.done = true;
+        item.box.color = Green;
+        item.tick.SetActive(true);
+        item.label.color = Green;
 
-        if (item.box != null)
-            item.box.color = Green;
+        RefreshChecklist();
+        StartCoroutine(Pop(item.box.rectTransform));
+    }
 
-        if (item.tick != null)
-            item.tick.SetActive(true);
+    IEnumerator Pop(RectTransform r)
+    {
+        float t = 0f;
 
-        if (item.label != null)
-            item.label.color = Green;
-
-        int completed = 0;
-
-        foreach (CheckItem check in checklistItems)
+        while (t < 0.3f)
         {
-            if (check.done)
-                completed++;
+            t += Time.unscaledDeltaTime;
+            float s = 1f + 0.5f * Mathf.Sin(Mathf.Clamp01(t / 0.3f) * Mathf.PI);
+            r.localScale = new Vector3(s, s, 1f);
+            yield return null;
         }
 
-        if (checklistCounter != null)
-            checklistCounter.text = completed + " / " + checklistItems.Count;
+        r.localScale = Vector3.one;
     }
+
+    // ------------------------------------------------------------ PHONE
 
     void ShowPhone()
     {
-        if (phonePanel == null) return;
+        if (ended || !missionStarted || calling) return;
 
         if (phonePanel.activeSelf)
         {
-            phonePanel.SetActive(false);
-            CloseCursor();
-            ClearSelection();
+            ClosePhone();
             return;
         }
 
+        if (panelsOpen > 0) return;
+
+        // Phone is available only after the fake license is discovered
+        if (phase != 8) return;
+
+        contactOrder = ShuffledOrder(5);
+
+        for (int i = 0; i < 5; i++)
+        {
+            contactTexts[i].text = contactNames[contactOrder[i]];
+            contactBtns[i].interactable = true;
+        }
+
+        phoneTask.text = "Task: report the fake license and ask for an arrest";
+
+        phoneStatus.text = "Select a contact to call";
+
         Open(phonePanel);
         OpenCursor();
+    }
 
-        if (phoneStatus != null)
-            phoneStatus.text = "Select a contact to call";
+    void ClosePhone()
+    {
+        if (calling || !phonePanel.activeSelf) return;
+
+        phonePanel.SetActive(false);
+        CloseCursor();
+        ClearSelection();
     }
 
     void CallContact(int index)
     {
-        if (index < 0 || index >= contactNames.Length) return;
+        if (calling || ended) return;
 
-        if (index != 3)
+        string n = contactNames[contactOrder[index]];
+
+        if (n != "911 - Emergency Police")
         {
-            Wrong("That is not an emergency contact. Select 911 - Emergency Police.");
-            phoneStatus.text = "Wrong contact selected!";
+            mistakes++;
+            phoneStatus.text = n + ": nobody answers. This is NOT an emergency number!";
+            contactBtns[index].interactable = false;
             return;
         }
 
-        if (phase < 4)
+        if (phase != 8)
         {
-            Wrong("Complete first aid before calling the police.");
-            phoneStatus.text = "Help the injured person first.";
+            phoneStatus.text = "911: There is nothing to report right now. Follow your checklist.";
             return;
         }
 
-        phonePanel.SetActive(false);
-        CloseCursor();
-
-        if (phase == 4)
-        {
-            phase = 5;
-            Tick(3);
-
-            phoneStatus.text = "Police contacted successfully.";
-
-            Say("Police have been called. Wait for them to arrive.");
-
-            StartCoroutine(PoliceArrivalRoutine());
-        }
-        else if (phase == 8)
-        {
-            phase = 9;
-            Tick(6);
-
-            Say("The police are on their way to arrest the driver.");
-
-            StartCoroutine(ArrestRoutine());
-        }
+        StartCoroutine(CallRoutine());
     }
 
-    IEnumerator PoliceArrivalRoutine()
+    IEnumerator CallRoutine()
     {
-        yield return new WaitForSeconds(5f);
+        calling = true;
+
+        float t = 0f;
+
+        while (t < 2.4f)
+        {
+            t += Time.deltaTime;
+            int dots = Mathf.FloorToInt(t * 3f) % 4;
+            phoneStatus.text = "Calling 911" + new string('.', dots);
+            yield return null;
+        }
+
+        phoneStatus.text = "911: Units dispatched! Stay near the driver.";
+
+        yield return new WaitForSeconds(1.4f);
+
+        calling = false;
+        ClosePhone();
+        phoneNeeded = false;
+
+        if (ended) yield break;
+        phase = 9;
+
+        StartCoroutine(ArrestFlow());
+    }
+
+    IEnumerator ArrestFlow()
+    {
+        Say("A police unit is arriving to arrest the driver...");
+
+        yield return StartCoroutine(scene.ArrestSequence());
 
         if (ended) yield break;
 
-        phase = 6;
+        Tick(6);
+        Say("The driver has been arrested!");
 
-        Say("Police have arrived. Go to the driver and question him.");
-    }
-
-    void ShowQuestions()
-    {
-        if (qPanel == null || ended || phase != 6) return;
-
-        Open(qPanel);
-        OpenCursor();
-
-        relevantAsked = 0;
-
-        for (int i = 0; i < qButtons.Length; i++)
-        {
-            int questionIndex = qOrder[i];
-
-            qButtons[i].gameObject.SetActive(true);
-            qButtons[i].onClick.RemoveAllListeners();
-
-            qButtons[i].GetComponentInChildren<TextMeshProUGUI>().text =
-                qTexts[questionIndex];
-
-            int capturedIndex = questionIndex;
-
-            qButtons[i].onClick.AddListener(
-                () => AnswerQuestion(capturedIndex)
-            );
-        }
-
-        if (qProgress != null)
-            qProgress.text = "Ask the driver questions";
-
-        if (qAnswerText != null)
-            qAnswerText.text = "";
-    }
-
-    void AnswerQuestion(int index)
-    {
-        if (index < 0 || index >= qTexts.Length) return;
-        if (qAsked[index]) return;
-
-        qAsked[index] = true;
-
-        if (qRelevant[index])
-        {
-            relevantAsked++;
-
-            if (qProgress != null)
-                qProgress.text = "Relevant questions: " + relevantAsked + " / 5";
-        }
-        else
-        {
-            Wrong("Ask questions related to the accident.");
-        }
-
-        if (qAnswerText != null)
-        {
-            qAnswerText.text =
-                "DRIVER: " + qAnswers[index];
-        }
-
-        qButtons[index].interactable = false;
-
-        bool allRelevant = true;
-
-        for (int i = 0; i < qRelevant.Length; i++)
-        {
-            if (qRelevant[i] && !qAsked[i])
-            {
-                allRelevant = false;
-                break;
-            }
-        }
-
-        if (allRelevant)
-        {
-            StartCoroutine(FinishQuestionsRoutine());
-        }
-    }
-
-    IEnumerator FinishQuestionsRoutine()
-    {
-        yield return new WaitForSeconds(2f);
-
-        if (ended) yield break;
-
-        qPanel.SetActive(false);
-        CloseCursor();
-
-        Tick(4);
-        phase = 7;
-
-        Say("Questioning completed. Now check the driver's license.");
-    }
-
-    void ShowLicense()
-    {
-        if (licPanel == null || ended || phase != 7) return;
-
-        Open(licPanel);
-        OpenCursor();
-
-        if (licHint != null)
-            licHint.text = "Inspect the driver's license carefully.";
-    }
-
-    void CheckLicense()
-    {
-        if (phase != 7 || ended) return;
-
-        if (licHint != null)
-            licHint.text = "WARNING: This license is FAKE!";
-
-        Tick(5);
-
-        Say("The driver's license is fake! Call 911 to arrest him.");
-
-        licPanel.SetActive(false);
-        CloseCursor();
-
-        phase = 8;
-    }
-
-    IEnumerator ArrestRoutine()
-    {
-        yield return new WaitForSeconds(5f);
-
-        if (ended) yield break;
+        yield return new WaitForSeconds(1.8f);
 
         Win();
     }
 
-    void Win()
+    // ------------------------------------------------------------ QUESTIONING
+
+    void ShowQuestions()
     {
-        if (ended) return;
+        if (ended || phase != 6 || qPanel.activeSelf) return;
 
-        ended = true;
+        if (relevantAsked == 0 && qAnswerText.text == "")
+            qAnswerText.text = "\"What do you want? I did not do anything wrong!\"";
 
-        PlayerPrefs.SetInt(
-            "UnlockedLevel",
-            Mathf.Max(PlayerPrefs.GetInt("UnlockedLevel", 1), 3)
-        );
+        UpdateQuestionUI();
 
-        PlayerPrefs.Save();
-
-        int stars =
-            mistakes <= 1 ? 3 :
-            mistakes <= 3 ? 2 : 1;
-
-        ShowEnd(
-            "MISSION COMPLETE",
-            "Patient saved and the driver arrested!\n" +
-            "Mistakes: " + mistakes +
-            "     Rating: " + stars + " Stars"
-        );
-    }
-
-    void Fail(string reason)
-    {
-        if (ended) return;
-
-        ended = true;
-
-        ShowEnd(
-            "MISSION FAILED",
-            reason + "\nTry again and save the patient."
-        );
-    }
-
-    void ShowEnd(string title, string body)
-    {
-        if (endPanel == null) return;
-
-        endTitle.text = title;
-        endBody.text = body;
-
-        Open(endPanel);
+        Open(qPanel);
         OpenCursor();
+    }
 
-        if (endButton != null)
+    void CloseQuestions()
+    {
+        if (!qPanel.activeSelf) return;
+
+        qPanel.SetActive(false);
+        CloseCursor();
+        ClearSelection();
+    }
+
+    void UpdateQuestionUI()
+    {
+        qProgress.text = "Good questions asked: " + Mathf.Min(relevantAsked, 5) + " / 5";
+
+        checkLicBtn.SetActive(relevantAsked >= 5);
+    }
+
+void AnswerQuestion(int b)
+{
+    if (ended || b < 0 || b >= qOrder.Length) return;
+
+    int q = qOrder[b];
+
+    TypeAnswer("\"" + qAnswers[q] + "\"");
+
+    if (!qAsked[q])
+    {
+        qAsked[q] = true;
+
+        if (qRelevant[q])
         {
-            endButton.onClick.RemoveAllListeners();
-
-            endButton.onClick.AddListener(() =>
-            {
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
-            });
+            relevantAsked++;
+            qImgs[b].color = BtnGood;
+        }
+        else
+        {
+            qImgs[b].color = BtnBad;
+            Wrong("Stay professional! Ask questions about the accident.");
         }
     }
-    void ClosePhone()
-{
-    phonePanel.SetActive(false);
-    CloseCursor();
-    ClearSelection();
+
+    if (relevantAsked >= 5)
+        Tick(3);
+
+    UpdateQuestionUI();
 }
 
-void CloseQuestions()
-{
-    qPanel.SetActive(false);
-    CloseCursor();
-    ClearSelection();
-}
-
-void CloseLicense()
-{
-    licPanel.SetActive(false);
-    CloseCursor();
-    ClearSelection();
-}
-void OnLicenseChoice(bool matches)
-{
-    if (phase != 7 || ended) return;
-
-    if (matches)
+    void TypeAnswer(string s)
     {
-        Wrong("The names do not match! The license is fake.");
+        if (typeCo != null)
+            StopCoroutine(typeCo);
 
-        licHint.text = "Incorrect! The license name does not match the driver.";
-        return;
+        typeCo = StartCoroutine(TypeRoutine(s));
     }
 
-    licHint.text = "CORRECT! This is a fake license.";
-    CheckLicense();
+    IEnumerator TypeRoutine(string s)
+    {
+        qAnswerText.text = "";
+
+        for (int i = 1; i <= s.Length; i++)
+        {
+            qAnswerText.text = s.Substring(0, i);
+            yield return new WaitForSecondsRealtime(0.022f);
+        }
+    }
+
+    void OnCheckLicense()
+    {
+        if (ended || phase != 6 || relevantAsked < 5) return;
+
+        CloseQuestions();
+
+        Tick(4);
+        phase = 7;
+
+        ShowLicense();
+    }
+
+    // ------------------------------------------------------------ LICENSE
+
+    void ShowLicense()
+    {
+        if (ended || phase != 7 || licPanel.activeSelf) return;
+
+        licHint.text = "";
+
+        Open(licPanel);
+        OpenCursor();
+    }
+
+    void CloseLicense()
+    {
+        if (!licPanel.activeSelf) return;
+
+        licPanel.SetActive(false);
+        CloseCursor();
+        ClearSelection();
+    }
+
+    void OnLicenseChoice(bool matches)
+    {
+        if (ended || phase != 7) return;
+
+        if (matches)
+        {
+            Wrong("Look again! Compare the hair, the beard, the glasses and the name.");
+
+            licHint.text = "Wrong! The photo and the name do not match the driver.";
+
+            return;
+        }
+
+        Tick(5);
+
+        phase = 8;
+        phoneNeeded = true;
+
+        CloseLicense();
+
+        Say("FAKE LICENSE! Open your PHONE and call 911 to arrest him.");
+    }
+
+    // ------------------------------------------------------------ END
+
+
+void Win()
+{
+    if (ended) return;
+
+    ended = true;
+    SetMoveEnabled(false);
+
+    Level2CompleteUI completeUI =
+        FindFirstObjectByType<Level2CompleteUI>();
+
+    if (completeUI == null)
+    {
+        completeUI = new GameObject("Level2CompleteUI")
+            .AddComponent<Level2CompleteUI>();
+    }
+
+    completeUI.CompleteLevel();
+}
+
+// ------------------------------------------------------------ END
+
+void Fail(string reason)
+{
+    if (ended) return;
+
+    ended = true;
+
+    ShowEnd(
+        "MISSION FAILED",
+        reason,
+        "Retry",
+        () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex)
+    );
+}
+
+void ShowEnd(string title, string body, string buttonLabel, UnityAction action)
+{
+    tracing = false;
+
+    alertPanel.SetActive(false);
+    faPanel.SetActive(false);
+    phonePanel.SetActive(false);
+    qPanel.SetActive(false);
+    licPanel.SetActive(false);
+    envelopeButton.SetActive(false);
+    phoneButton.SetActive(false);
+
+    bigOpen = false;
+    bigPanel.SetActive(false);
+    bigCam.enabled = false;
+
+    promptText.text = "";
+    objectiveText.text = "";
+
+    panelsOpen = 0;
+    SetMoveEnabled(false);
+
+    Cursor.lockState = CursorLockMode.None;
+    Cursor.visible = true;
+
+    endTitle.text = title;
+    endBody.text = body;
+
+    TextMeshProUGUI lbl = endButton.GetComponentInChildren<TextMeshProUGUI>();
+
+    if (lbl != null)
+        lbl.text = buttonLabel;
+
+    endButton.onClick.RemoveAllListeners();
+    endButton.onClick.AddListener(action);
+
+    Open(endPanel);
 }
 }

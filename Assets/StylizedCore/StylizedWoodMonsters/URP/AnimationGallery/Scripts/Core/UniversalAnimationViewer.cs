@@ -12,6 +12,7 @@ namespace StylizedCore.StylizedWoodMonsters.AnimationGallery.Core
 
 /// <summary>
 /// Main runtime viewer for animations, skin switching and camera integration.
+/// (On-screen help UI removed.)
 /// </summary>
 public class UniversalAnimationViewer : MonoBehaviour
 {
@@ -42,6 +43,14 @@ public class UniversalAnimationViewer : MonoBehaviour
     /// Animation set containing the exact Animator state names.
     /// </summary>
     public AnimationSet animationSet;
+
+    [Header("INPUT")]
+    /// <summary>
+    /// Keyboard shortcuts (A, D, SPACE, P, Z, X, L).
+    /// Turned OFF so they do not interfere with your game controls.
+    /// Tick this in the Inspector if you ever want them back.
+    /// </summary>
+    public bool enableKeyboardShortcuts = false;
 
     private bool paused = false;
     private bool showUI = true;
@@ -90,7 +99,7 @@ public class UniversalAnimationViewer : MonoBehaviour
     /// </summary>
     private void Update()
     {
-        HandleInput();
+        if (enableKeyboardShortcuts) HandleInput();
 
         if (cameraController != null)
         {
@@ -133,7 +142,6 @@ public class UniversalAnimationViewer : MonoBehaviour
         {
             minimalUI = !minimalUI;
         }
-
     }
 
     /// <summary>
@@ -171,106 +179,11 @@ public class UniversalAnimationViewer : MonoBehaviour
         animator.Play(currentAnimation, 0, 0f);
 
     /// <summary>
-    /// Draws the on-screen UI with animation, camera
-    /// and texture set controls. Optimized for 1080p scaling.
+    /// On-screen UI removed on purpose (animation / camera / skin help text).
     /// </summary>
     void OnGUI()
     {
-        if (!showUI) return;
-
-        // Resolution-independent scaling matrix
-        float scale = Screen.height / 1080f;
-        Matrix4x4 oldMatrix = GUI.matrix;
-        GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-
-        float y = 15f;
-        float leftMargin = 30f;
-        float rightMargin = 20f;
-
-        // --- STYLES ---
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 38,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = Color.yellow }
-        };
-        GUIStyle modelNameStyle = new GUIStyle(titleStyle)
-        {
-            fontSize = 32,
-            normal = { textColor = new Color(0.2f, 0.8f, 1f) }
-        };
-        GUIStyle infoStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 20,
-            normal = { textColor = Color.white },
-            richText = true
-        };
-
-        // --- ALWAYS VISIBLE ELEMENTS (Titles) ---
-        // Animation State Title (Left)
-        GUI.Label(new Rect(leftMargin + 2, y + 2, 900, 55), $"▶ {currentAnimation}", new GUIStyle(titleStyle) { normal = { textColor = Color.black } });
-        GUI.Label(new Rect(leftMargin, y, 900, 55), $"▶ {currentAnimation}", titleStyle);
-
-        // Model Information (Right)
-        if (cameraController != null && cameraController.GetTarget() != null)
-        {
-            float virtualWidth = Screen.width / scale;
-            float width = 500f;
-            float x = virtualWidth - width - rightMargin;
-            string modelName = cameraController.GetTarget().name;
-
-            // Model Name with Shadow
-            GUI.Label(new Rect(x + 2, 10, width, 55), modelName, new GUIStyle(modelNameStyle) { normal = { textColor = Color.black }, alignment = TextAnchor.UpperRight });
-            GUI.Label(new Rect(x, 8, width, 55), modelName, new GUIStyle(modelNameStyle) { alignment = TextAnchor.UpperRight });
-
-            // --- SKIN CONTROLS (Right side, hidden in Minimal Mode) ---
-            if (!minimalUI && textureSetController != null)
-            {
-                string setText = $"Skin: {textureSetController.CurrentSet + 1} / {textureSetController.TotalSets}";
-                GUIStyle rightAlignTitle = new GUIStyle(titleStyle) { fontSize = 28, alignment = TextAnchor.UpperRight };
-
-                GUI.Label(new Rect(x, 60, width, 40), setText, rightAlignTitle);
-
-                GUIStyle rightAlignInfo = new GUIStyle(infoStyle) { alignment = TextAnchor.UpperRight };
-                GUI.Label(new Rect(x, 105, width, 70),
-                    "<b>Z</b> - Previous Skin\n" +
-                    "<b>X</b> - Next Skin",
-                    rightAlignInfo);
-            }
-        }
-
-        // --- CONTROL LISTS (Left side, hidden in Minimal Mode) ---
-        if (!minimalUI)
-        {
-            y += 80;
-
-            // Animation Section
-            GUI.Label(new Rect(leftMargin, y, 500, 200),
-                "<color=yellow>ANIMATION CONTROLS</color>\n" +
-                "<b>A</b> - Previous Animation\n" +
-                "<b>D</b> - Next Animation\n" +
-                "<b>SPACE</b> - Restart\n" +
-                "<b>P</b> - Pause / Resume",
-                infoStyle);
-
-            y += 180;
-
-            // Camera Section
-            GUI.Label(new Rect(leftMargin, y, 500, 420),
-                "<color=yellow>CAMERA CONTROLS</color>\n" +
-                "<b>Q / E</b> - Rotate Orbit\n" +
-                "<b>W / S</b> - Zoom In/Out\n" +
-                "<b>↑ / ↓</b> - Height\n" +
-                "<b>← / →</b> - Side Pan\n" +
-                "<b>R</b> - Reset View\n" +
-                "<b>C</b> - Toggle Auto-Rotate\n" +
-                "<b>V</b> - Start Presentation\n" +
-                "<b>H</b> - Hide All UI\n" +
-                "<b>L</b> - Minimal Mode",
-                infoStyle);
-        }
-
-        GUI.matrix = oldMatrix;
+        // nothing is drawn
     }
 
     /// <summary>
@@ -301,4 +214,3 @@ public class UniversalAnimationViewer : MonoBehaviour
 }
 
 }
-

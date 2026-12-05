@@ -1,188 +1,541 @@
-using UnityEngine.EventSystems;
+
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TMPro;
 
-public partial class Level2Manager : MonoBehaviour
+public partial class Level2Manager
 {
+    List<MonoBehaviour> frozenScripts = new List<MonoBehaviour>();
+    bool ccFrozen;
+
+    // ------------------------------------------------------------ FIRST AID
+
     IEnumerator FirstAidRoutine()
     {
-        if (busy || firstAidDone) yield break;
+        if (busy || firstAidDone || ended || player == null) yield break;
 
         busy = true;
-        phase = 3;
+        promptText.text = "";
+        objectiveText.text = "";
+        SetMoveEnabled(false);
 
-        Say("Stay calm! Check the injured person and provide first aid.");
+        // Walk to the patient and kneel
+        Vector3 startPos = player.position;
+        Vector3 kneel = scene.KneelPoint();
+        kneel.y = startPos.y;
 
-        yield return new WaitForSeconds(0.5f);
-        Open(faPanel);
-        OpenCursor();
+        Vector3 look = scene.PatientCenter() - kneel;
+        look.y = 0f;
 
-        stepIndex = 0;
-        stepDone = false;
+        float yaw = look.sqrMagnitude > 0.01f
+            ? Quaternion.LookRotation(look).eulerAngles.y
+            : player.eulerAngles.y;
 
-        ShowAidStep();
+        Quaternion r0 = player.rotation;
+        Quaternion r1 = Quaternion.Euler(28f, yaw, 0f);
+        Vector3 down = Vector3.down * 0.25f;
 
-        while (!firstAidDone && !ended)
+        float t = 0f;
+
+        while (t < 1f)
+        {
+            t += Time.deltaTime / 0.9f;
+            float e = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t));
+
+            player.position = Vector3.Lerp(startPos, kneel, e) + down * e;
+            player.rotation = Quaternion.Slerp(r0, r1, e);
+
             yield return null;
+        }
+
+        Vector3 kneelBase = kneel + down;
+
+        scene.ShowFirstAidKit();
+        OpenFirstAidPanel();
+
+        for (int s = 0; s < aidSteps.Length; s++)
+        {
+            if (ended) break;
+
+            stepIndex = s;
+            stepDone = false;
+
+            SetupAidStep(s);
+
+            while (!stepDone && !ended)
+                yield return null;
+
+            if (ended) break;
+
+            yield return StartCoroutine(StepFinishedRoutine(s));
+        }
+
+        if (ended)
+        {
+            busy = false;
+            yield break;
+        }
+
+        CloseFirstAidPanel();
+
+        // Stand up
+        Quaternion rk = player.rotation;
+        Quaternion rs = Quaternion.Euler(0f, yaw, 0f);
+
+        t = 0f;
+
+        while (t < 1f)
+        {
+            t += Time.deltaTime / 0.6f;
+            float e = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t));
+
+            player.rotation = Quaternion.Slerp(rk, rs, e);
+            player.position = Vector3.Lerp(kneelBase, kneelBase - down, e);
+
+            yield return null;
+        }
 
         busy = false;
+
+        if (panelsOpen == 0)
+            SetMoveEnabled(true);
+
+        firstAidDone = true;
+        life = Mathf.Max(life, 65f);
+
+        Tick(2);
+        phase = 3;
+
+        StartCoroutine(AfterFirstAid());
     }
 
-    void ShowAidStep()
+    IEnumerator AfterFirstAid()
     {
-        if (stepIndex >= aidSteps.Length)
-        {
-            AfterFirstAid();
-            return;
-        }
+        Say("Patient stabilised! The ambulance will take him to hospital.");
 
-        AidStep step = aidSteps[stepIndex];
+        while (Time.time < ambulanceArriveAt + 0.5f && !ended)
+            yield return null;
 
-        faTitle.text = step.title;
-        faQuestion.text = step.question;
-        faHint.text = step.hint;
-        faStep.text = "STEP " + (stepIndex + 1) + " / " + aidSteps.Length;
-        faProgress.text = "Complete the correct first-aid action";
+        if (ended) yield break;
 
-        for (int i = 0; i < faButtons.Length; i++)
-        {
-            int index = i;
+        Say("Paramedics are loading the patient...");
 
-            faTexts[i].text = step.options[i];
+        yield return new WaitForSeconds(2f);
 
-            faImgs[i].color = Color.white;
+        if (ended) yield break;
 
-            faButtons[i].onClick.RemoveAllListeners();
-            faButtons[i].onClick.AddListener(() => SelectAidTool(index));
-        }
+        scene.TakePatient();
 
-        toolChosen = false;
-        tracing = false;
-        traceClosed = false;
+        phase = 6;
+        phoneNeeded = false;
 
+        Say("The patient is safe! Now go to the driver and question him.");
+    }
+
+    void OpenFirstAidPanel()
+    {
+        ClearChildren(keepRoot);
         ClearChildren(linksRoot);
         ClearChildren(dotsRoot);
 
         traceDots.Clear();
         tracePts.Clear();
 
-        blanketBox.SetActive(false);
+        tracing = false;
+
         bandagePad.SetActive(false);
+        blanketBox.SetActive(false);
+
+        Open(faPanel);
+        OpenCursor();
+    }
+
+    void CloseFirstAidPanel()
+    {
+        tracing = false;
+
+        if (faPanel.activeSelf)
+        {
+            faPanel.SetActive(false);
+            CloseCursor();
+        }
+
+        ClearSelection();
+    }
+
+    void SetupAidStep(int s)
+    {
+        AidStep st = aidSteps[s];
+
+        toolChosen = false;
+        tracing = false;
+        wasDown = false;
+
+        ClearChildren(dotsRoot);
+        ClearChildren(linksRoot);
+
+        traceDots.Clear();
+        tracePts.Clear();
+
+        faStep.text = "FIRST AID  -  STEP " + (s + 1) + " OF " + aidSteps.Length;
+        faTitle.text = st.title;
+        faQuestion.text = st.question;
+
+        faHint.color = SoftText;
+        faHint.text = "";
+
+        faProgress.text = "Choose the right item first";
+
+        faOrder = ShuffledOrder(3);
+
+        for (int b = 0; b < 3; b++)
+        {
+            ClearChildren(faIcons[b]);
+
+            BuildToolIcon(faIcons[b], st.options[faOrder[b]]);
+
+            faTexts[b].text = st.options[faOrder[b]];
+            faButtons[b].interactable = true;
+            faImgs[b].color = BtnBase;
+        }
     }
 
     void SelectAidTool(int index)
     {
-        if (toolChosen || stepIndex >= aidSteps.Length) return;
+        if (ended || toolChosen || stepDone) return;
 
-        AidStep step = aidSteps[stepIndex];
+        AidStep st = aidSteps[stepIndex];
 
-        if (index != step.path)
+        if (faOrder[index] != 0)
         {
-            Wrong(step.hint);
-            faHint.text = step.hint;
-            faImgs[index].color = RedBright;
+            Wrong("WRONG! " + st.hint);
+
+            faHint.color = RedBright;
+            faHint.text = "WRONG! " + st.hint;
+
+            faImgs[index].color = BtnBad;
+            faButtons[index].interactable = false;
+
             return;
         }
 
         toolChosen = true;
-        faImgs[index].color = Green;
+        faImgs[index].color = BtnGood;
 
-        faHint.text = step.instruction;
-        BuildAidTrace(step.path);
+        for (int k = 0; k < 3; k++)
+        {
+            if (k != index)
+                faButtons[k].interactable = false;
+        }
 
-        tracing = true;
-        traceClosed = false;
+        faHint.color = Gold;
+        faHint.text = st.instruction;
+
+        BeginTrace(stepIndex);
+
+        Say("Correct item! Follow the glowing dots carefully.");
+    }
+
+    // ------------------------------------------------------------ TRACE PATTERNS
+
+    Vector2[] GetTracePoints(int path)
+    {
+        switch (path)
+        {
+            // 1. HEARTBEAT: CONNECT THE DOTS
+            case 0:
+                return new Vector2[]
+                {
+                    new Vector2(-260, 0),
+                    new Vector2(-210, 0),
+                    new Vector2(-170, 0),
+                    new Vector2(-140, 45),
+                    new Vector2(-110, -45),
+                    new Vector2(-70, 85),
+                    new Vector2(-30, -65),
+                    new Vector2(0, 0),
+                    new Vector2(65, 0),
+                    new Vector2(130, 0),
+                    new Vector2(195, 0),
+                    new Vector2(260, 0)
+                };
+
+            // 2. BANDAGE: CIRCULAR WRAPPING MOVEMENT
+            case 1:
+                return new Vector2[]
+                {
+                    new Vector2(0, 0),
+                    new Vector2(35, 0),
+                    new Vector2(35, 35),
+                    new Vector2(0, 55),
+                    new Vector2(-45, 35),
+                    new Vector2(-55, -20),
+                    new Vector2(-20, -65),
+                    new Vector2(45, -65),
+                    new Vector2(95, -15),
+                    new Vector2(90, 55),
+                    new Vector2(35, 105),
+                    new Vector2(-45, 110),
+                    new Vector2(-115, 55),
+                    new Vector2(-125, -40),
+                    new Vector2(-65, -125),
+                    new Vector2(40, -145),
+                    new Vector2(145, -90),
+                    new Vector2(175, 25),
+                    new Vector2(120, 145)
+                };
+
+            // 3. NECK COLLAR: TRACE AROUND THE NECK
+            case 2:
+    return new Vector2[]
+    {
+        new Vector2(-305, 15),
+        new Vector2(-290, 35),
+        new Vector2(-270, 45),
+        new Vector2(-250, 48),
+        new Vector2(-230, 45),
+        new Vector2(-210, 35),
+        new Vector2(-195, 15),
+        new Vector2(-200, -10),
+        new Vector2(-220, -28),
+        new Vector2(-250, -35),
+        new Vector2(-280, -28),
+        new Vector2(-300, -10),
+        new Vector2(-305, 15)
+    };
+
+            // 4. BLANKET: PREVIOUS ROUNDED RECTANGLE PATTERN
+            default:
+                return new Vector2[]
+                {
+                    new Vector2(-220, 90),
+                    new Vector2(-150, 90),
+                    new Vector2(-70, 90),
+                    new Vector2(70, 90),
+                    new Vector2(150, 90),
+                    new Vector2(220, 90),
+                    new Vector2(220, 35),
+                    new Vector2(220, -35),
+                    new Vector2(220, -90),
+                    new Vector2(150, -90),
+                    new Vector2(70, -90),
+                    new Vector2(-70, -90),
+                    new Vector2(-150, -90),
+                    new Vector2(-220, -90),
+                    new Vector2(-220, -35),
+                    new Vector2(-220, 35),
+                    new Vector2(-220, 90)
+                };
+        }
+    }
+
+    // ------------------------------------------------------------ TRACE SYSTEM
+
+    void BeginTrace(int s)
+    {
+        AidStep st = aidSteps[s];
+
+        Vector2[] pts = GetTracePoints(st.path);
+
+        ClearChildren(dotsRoot);
+        ClearChildren(linksRoot);
+
+        traceDots.Clear();
+        tracePts.Clear();
+
+        traceCol = st.col;
+
+        for (int i = 0; i < pts.Length; i++)
+        {
+            tracePts.Add(pts[i]);
+
+            RectTransform dot = MakeRect(
+                "TraceDot" + i,
+                dotsRoot,
+                CENTER,
+                pts[i],
+                new Vector2(34, 34)
+            );
+
+            Image img = dot.gameObject.AddComponent<Image>();
+
+            img.sprite = circleSprite;
+            img.color = new Color(1f, 1f, 1f, 0.5f);
+            img.raycastTarget = false;
+
+            CreateText(
+                "N",
+                dot,
+                (i + 1).ToString(),
+                18,
+                Navy,
+                CENTER,
+                Vector2.zero,
+                new Vector2(34, 34),
+                FontStyles.Bold,
+                0f,
+                TextAlignmentOptions.Center
+            );
+
+            traceDots.Add(dot);
+        }
+
         traceIdx = 0;
+        tracing = true;
+        wasDown = false;
 
-        Say("Correct item selected. Follow the glowing dots carefully.");
+        traceDots[0].GetComponent<Image>().color = Gold;
+
+        faProgress.text = "TRACE  0 / " + traceDots.Count;
     }
 
     void UpdateTrace()
     {
-        if (!tracing || tracePts.Count == 0) return;
+        if (!tracing || traceIdx >= traceDots.Count) return;
 
-        Vector2 mouse = Input.mousePosition;
+        float pulse = 1f + 0.18f * Mathf.Sin(Time.unscaledTime * 8f);
 
-        if (Input.GetMouseButtonDown(0))
+        traceDots[traceIdx].localScale = new Vector3(pulse, pulse, 1f);
+
+        if (!MouseHeld())
+        {
+            wasDown = false;
+            return;
+        }
+
+        Vector2 mouse = MousePos();
+
+        if (!wasDown)
         {
             wasDown = true;
             lastMouse = mouse;
         }
 
-        if (Input.GetMouseButtonUp(0))
+        // Sample along mouse movement
+        for (int k = 1; k <= 5 && traceIdx < traceDots.Count; k++)
         {
-            wasDown = false;
+            Vector2 sample = Vector2.Lerp(lastMouse, mouse, k / 5f);
+
+            Vector2 local;
+
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                diagram,
+                sample,
+                null,
+                out local
+            );
+
+            while (
+                traceIdx < traceDots.Count &&
+                Vector2.Distance(local, tracePts[traceIdx]) <= 34f
+            )
+            {
+                CompleteDot(traceIdx);
+                traceIdx++;
+            }
         }
 
-        if (!wasDown) return;
+        lastMouse = mouse;
 
-        Vector2 localPoint;
+        if (traceIdx >= traceDots.Count)
+        {
+            tracing = false;
+            stepDone = true;
+        }
+    }
 
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            diagram,
-            mouse,
-            null,
-            out localPoint
+    void CompleteDot(int i)
+    {
+        traceDots[i].GetComponent<Image>().color = traceCol;
+        traceDots[i].localScale = Vector3.one;
+
+        if (i > 0)
+            MakeLink(tracePts[i - 1], tracePts[i]);
+
+        if (i + 1 < traceDots.Count)
+            traceDots[i + 1].GetComponent<Image>().color = Gold;
+
+        faProgress.text = "TRACE  " + (i + 1) + " / " + traceDots.Count;
+    }
+
+    void MakeLink(Vector2 a, Vector2 b)
+    {
+        RectTransform r = MakeRect(
+            "Link",
+            linksRoot,
+            CENTER,
+            (a + b) * 0.5f,
+            new Vector2(Vector2.Distance(a, b) + 10f, 14f)
         );
 
-        float distance = Vector2.Distance(localPoint, tracePts[traceIdx]);
+        Image im = r.gameObject.AddComponent<Image>();
 
-        if (distance < 38f)
-        {
-            traceDots[traceIdx].GetComponent<Image>().color = Green;
-            traceIdx++;
+        im.color = traceCol;
+        im.raycastTarget = false;
 
-            if (traceIdx >= tracePts.Count)
-                StepFinished();
-        }
+        r.localRotation = Quaternion.Euler(
+            0,
+            0,
+            Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg
+        );
     }
 
-    void StepFinished()
+    // ------------------------------------------------------------ STEP FINISHED
+
+    IEnumerator StepFinishedRoutine(int s)
     {
+        AidStep st = aidSteps[s];
+
+        faHint.color = Green;
+        faHint.text = "PERFECT!  " + st.result;
+
+        faProgress.text = "DONE!";
+
+        Say(st.result);
+
+        yield return new WaitForSeconds(0.5f);
+
+        // Remove all temporary tracing dots and lines
+        ClearChildren(dotsRoot);
+        ClearChildren(linksRoot);
+
+        traceDots.Clear();
+        tracePts.Clear();
+
         tracing = false;
-        traceClosed = true;
 
-        faProgress.text = "ACTION COMPLETED";
-        faHint.text = aidSteps[stepIndex].result;
+        // Show only the actual treatment object
+        switch (st.effect)
+        {
+            case 1:
+                bandagePad.SetActive(true);
+                scene.ShowBandage();
+                break;
 
-        Say(aidSteps[stepIndex].result);
+     case 2:
+    scene.ShowCollar();
+    collarOnPatient.SetActive(true);
+    break;
 
-        StartCoroutine(MoveLinks());
+            case 3:
+                blanketBox.SetActive(true);
+                scene.ShowBlanket();
+                break;
+
+            default:
+                break;
+        }
+
+        yield return new WaitForSeconds(0.9f);
     }
 
-    IEnumerator MoveLinks()
+    void MoveLinksToKeep()
     {
-        yield return new WaitForSeconds(1.3f);
-
-        stepIndex++;
-
-        if (stepIndex >= aidSteps.Length)
-        {
-            AfterFirstAid();
-        }
-        else
-        {
-            ShowAidStep();
-        }
-    }
-
-    void AfterFirstAid()
-    {
-        firstAidDone = true;
-        life = Mathf.Max(life, 65f);
-
-        faPanel.SetActive(false);
-        CloseCursor();
-
-        Tick(2);
-
-        phase = 4;
-
-        Say("First aid completed! Now open your phone and call the police.");
-        phoneButton.SetActive(true);
+        for (int i = linksRoot.childCount - 1; i >= 0; i--)
+            linksRoot.GetChild(i).SetParent(keepRoot, false);
     }
 
     void ClearChildren(Transform parent)
@@ -190,60 +543,72 @@ public partial class Level2Manager : MonoBehaviour
         if (parent == null) return;
 
         for (int i = parent.childCount - 1; i >= 0; i--)
-        {
             Destroy(parent.GetChild(i).gameObject);
-        }
     }
 
-    void FreezePlayer(bool freeze)
+    // ------------------------------------------------------------ MOVEMENT + CURSOR
+
+    void SetMoveEnabled(bool on)
     {
         if (player == null) return;
 
-        CharacterController controller =
-            player.GetComponent<CharacterController>();
-
-        if (controller != null)
-            controller.enabled = !freeze;
-
-        Rigidbody rb = player.GetComponent<Rigidbody>();
-
-        if (rb != null)
+        if (!on)
         {
-            rb.isKinematic = freeze;
-
-            if (freeze)
-                rb.linearVelocity = Vector3.zero;
-        }
-    }
-
-    void SetMoveEnabled(bool enabled)
-    {
-        if (player == null) return;
-
-        MonoBehaviour[] scripts =
-            player.GetComponents<MonoBehaviour>();
-
-        foreach (MonoBehaviour script in scripts)
-        {
-            if (script == null || script == this) continue;
-
-            string n = script.GetType().Name.ToLower();
-
-            if (n.Contains("move") ||
-                n.Contains("controller") ||
-                n.Contains("player"))
+            foreach (MonoBehaviour m in player.GetComponents<MonoBehaviour>())
             {
-                script.enabled = enabled;
+                if (m == null || m == this || !m.enabled)
+                    continue;
+
+                string n = m.GetType().Name.ToLower();
+
+                if (
+                    n.Contains("move") ||
+                    n.Contains("controller") ||
+                    n.Contains("player")
+                )
+                {
+                    m.enabled = false;
+                    frozenScripts.Add(m);
+                }
+            }
+
+            CharacterController ccOff = player.GetComponent<CharacterController>();
+
+            if (ccOff != null && ccOff.enabled)
+            {
+                ccOff.enabled = false;
+                ccFrozen = true;
             }
         }
+        else
+        {
+            foreach (MonoBehaviour m in frozenScripts)
+                if (m != null)
+                    m.enabled = true;
 
-        FreezePlayer(!enabled);
+            frozenScripts.Clear();
+
+            if (ccFrozen)
+            {
+                CharacterController ccOn = player.GetComponent<CharacterController>();
+
+                if (ccOn != null)
+                    ccOn.enabled = true;
+
+                ccFrozen = false;
+            }
+        }
     }
 
     void OpenCursor()
     {
-        prevLock = Cursor.lockState;
-        prevVisible = Cursor.visible;
+        if (panelsOpen == 0)
+        {
+            prevLock = Cursor.lockState;
+            prevVisible = Cursor.visible;
+        }
+
+        panelsOpen++;
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -253,10 +618,16 @@ public partial class Level2Manager : MonoBehaviour
 
     void CloseCursor()
     {
+        panelsOpen = Mathf.Max(0, panelsOpen - 1);
+
+        if (panelsOpen > 0)
+            return;
+
         Cursor.lockState = prevLock;
         Cursor.visible = prevVisible;
 
-        SetMoveEnabled(true);
+        if (!busy && !ended)
+            SetMoveEnabled(true);
     }
 
     void ClearSelection()
@@ -270,8 +641,7 @@ public partial class Level2Manager : MonoBehaviour
         if (envelopeButton == null || !envelopeButton.activeSelf)
             return;
 
-        RectTransform rt =
-            envelopeButton.GetComponent<RectTransform>();
+        RectTransform rt = envelopeButton.GetComponent<RectTransform>();
 
         float pulse = 1f + Mathf.Sin(Time.unscaledTime * 4f) * 0.07f;
 
@@ -280,14 +650,18 @@ public partial class Level2Manager : MonoBehaviour
 
     void PulsePhone()
     {
-        if (phoneButton == null || !phoneButton.activeSelf)
+        if (phoneButton == null)
             return;
 
-        RectTransform rt =
-            phoneButton.GetComponent<RectTransform>();
+        RectTransform rt = phoneButton.GetComponent<RectTransform>();
 
-        float pulse = 1f + Mathf.Sin(Time.unscaledTime * 4f) * 0.05f;
+        float pulse = phoneNeeded
+            ? 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.1f
+            : 1f;
 
         rt.localScale = Vector3.one * pulse;
+
+        if (phoneBadge != null)
+            phoneBadge.SetActive(phoneNeeded);
     }
 }

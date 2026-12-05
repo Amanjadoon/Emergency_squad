@@ -1,12 +1,11 @@
-
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Events;
-using UnityEngine.EventSystems;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+using UnityEngine.InputSystem;
+#endif
 
 public partial class Level2Manager : MonoBehaviour
 {
@@ -28,13 +27,24 @@ public partial class Level2Manager : MonoBehaviour
     static readonly Color Gold = new Color(1.00f, 0.78f, 0.25f, 1f);
     static readonly Color Green = new Color(0.20f, 0.78f, 0.40f, 1f);
     static readonly Color SoftText = new Color(0.80f, 0.86f, 0.95f, 1f);
+    static readonly Color BtnBase = new Color(0.22f, 0.38f, 0.62f, 1f);
+    static readonly Color BtnGood = new Color(0.20f, 0.70f, 0.35f, 1f);
+    static readonly Color BtnBad = new Color(0.72f, 0.20f, 0.20f, 1f);
 
     class AidStep
     {
         public string title, question, hint, instruction, result;
-        public string[] options;
+        public string[] options;      // options[0] is always the correct item
         public int path, effect;
         public Color col;
+    }
+
+    class CheckItem
+    {
+        public Image box;
+        public GameObject tick;
+        public TextMeshProUGUI label;
+        public bool done;
     }
 
     Canvas canvasComp;
@@ -46,20 +56,11 @@ public partial class Level2Manager : MonoBehaviour
         "Read the emergency alert",
         "Call the Ambulance",
         "Give first aid",
-        "Call the Police (911)",
         "Question the driver",
         "Check driver's license",
         "Call 911 to arrest",
         "Driver arrested"
     };
-
-    class CheckItem
-    {
-        public Image box;
-        public GameObject tick;
-        public TextMeshProUGUI label;
-        public bool done;
-    }
 
     List<CheckItem> checklistItems = new List<CheckItem>();
     TextMeshProUGUI checklistCounter;
@@ -86,14 +87,15 @@ public partial class Level2Manager : MonoBehaviour
     TextMeshProUGUI alertWarn, alertDist, endTitle, endBody;
     TextMeshProUGUI faStep, faTitle, faQuestion, faHint, faProgress;
     TextMeshProUGUI phoneTask, phoneStatus, qAnswerText, qProgress, licHint;
+    TextMeshProUGUI fadeTitle, fadeSub;
 
     RectTransform patientFill;
-    Image patientFillImg;
+    Image patientFillImg, fadeImg;
 
     GameObject patientGroup, alertPanel, faPanel, phonePanel;
     GameObject qPanel, licPanel, endPanel;
     GameObject envelopeButton, phoneButton, phoneBadge;
-    GameObject checkLicBtn, barTop, barBottom;
+    GameObject checkLicBtn, barTop, barBottom, titleCard;
 
     Button endButton;
     Button[] faButtons = new Button[3];
@@ -113,49 +115,94 @@ public partial class Level2Manager : MonoBehaviour
     List<Vector2> tracePts = new List<Vector2>();
 
     int traceIdx;
-    bool tracing, traceClosed, wasDown, toolChosen;
+    bool tracing, wasDown, toolChosen;
     Vector2 lastMouse;
     Color traceCol;
 
     const float miniOrtho = 35f;
-    const float miniSize = 310f;
+    const float miniSize = 300f;
     const float bigSize = 840f;
 
     Camera miniCam, bigCam;
     RenderTexture miniRT, bigRT;
-
     RectTransform miniPlayerIcon, miniTargetIcon;
     RectTransform bigPlayerIcon, bigTargetIcon;
-
     TextMeshProUGUI bigPlayerLabel, bigTargetLabel;
-
     GameObject bigPanel;
     bool bigOpen;
 
+    // phase: 1 alert, 2 go to patient, 3 first aid done / ambulance, 4 call police, 5 police coming,
+    //        6 question driver, 7 check license, 8 call 911 to arrest, 9 arrest
     int phase;
     bool missionStarted, ended, busy, firstAidDone;
     bool stepDone, calling, phoneNeeded;
-
     int stepIndex, panelsOpen, mistakes, relevantAsked;
 
     float life = 100f;
     float shownLife = 100f;
-    float messageUntil, ambulanceArriveAt;
+    float messageUntil, ambulanceArriveAt, fadeStart;
 
     CursorLockMode prevLock;
     bool prevVisible;
     Coroutine typeCo;
 
+    List<GameObject> hudObjects = new List<GameObject>();
     Dictionary<int, Sprite> spriteCache = new Dictionary<int, Sprite>();
     Sprite circleSprite, triSprite;
+
+    // ------------------------------------------------------------ INPUT (works with both input systems)
+
+    static bool EnterPressed()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+#elif ENABLE_INPUT_SYSTEM
+        return Keyboard.current != null &&
+               (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame);
+#else
+        return false;
+#endif
+    }
+
+    static bool MapKeyPressed()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.M);
+#elif ENABLE_INPUT_SYSTEM
+        return Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
+#else
+        return false;
+#endif
+    }
+
+    static bool MouseHeld()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButton(0);
+#elif ENABLE_INPUT_SYSTEM
+        return Mouse.current != null && Mouse.current.leftButton.isPressed;
+#else
+        return false;
+#endif
+    }
+
+    static Vector2 MousePos()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.mousePosition;
+#elif ENABLE_INPUT_SYSTEM
+        return Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
+#else
+        return Vector2.zero;
+#endif
+    }
+
+    // ------------------------------------------------------------ START
 
     void Start()
     {
         EnsureEventSystem();
-
-        Transform canvas = CreateCanvas();
-        canvasT = canvas;
-
+        canvasT = CreateCanvas();
         circleSprite = MakeCircleSprite();
         triSprite = MakeTriangleSprite();
 
@@ -178,8 +225,7 @@ public partial class Level2Manager : MonoBehaviour
             hint = "Never give water or move him. Use the stethoscope to listen for breathing!",
             instruction = "Hold LEFT MOUSE and drag over the glowing dots to listen along the chest.",
             result = "He is breathing, but weakly.",
-            path = 0,
-            effect = 0,
+            path = 0, effect = 0,
             col = new Color(0.35f, 0.9f, 1f)
         };
 
@@ -191,8 +237,7 @@ public partial class Level2Manager : MonoBehaviour
             hint = "Bleeding must be stopped right away. You need a bandage!",
             instruction = "Hold LEFT MOUSE and trace the dots around the wound to wrap the bandage.",
             result = "The bleeding has slowed down.",
-            path = 1,
-            effect = 1,
+            path = 1, effect = 1,
             col = Color.white
         };
 
@@ -204,8 +249,7 @@ public partial class Level2Manager : MonoBehaviour
             hint = "A neck injury is dangerous. Protect it with a neck collar!",
             instruction = "Hold LEFT MOUSE and trace the dots around his neck to fit the collar.",
             result = "His neck is protected.",
-            path = 2,
-            effect = 2,
+            path = 2, effect = 2,
             col = new Color(0.95f, 0.85f, 0.6f)
         };
 
@@ -217,8 +261,7 @@ public partial class Level2Manager : MonoBehaviour
             hint = "A patient in shock must be kept warm. Use the blanket!",
             instruction = "Hold LEFT MOUSE and trace the dots to spread the blanket over him.",
             result = "The patient is warm and stable.",
-            path = 3,
-            effect = 3,
+            path = 3, effect = 3,
             col = new Color(0.8f, 0.85f, 1f)
         };
 
@@ -251,10 +294,7 @@ public partial class Level2Manager : MonoBehaviour
     int[] ShuffledOrder(int n)
     {
         int[] o = new int[n];
-
-        for (int i = 0; i < n; i++)
-            o[i] = i;
-
+        for (int i = 0; i < n; i++) o[i] = i;
         for (int i = n - 1; i > 0; i--)
         {
             int j = Random.Range(0, i + 1);
@@ -262,10 +302,10 @@ public partial class Level2Manager : MonoBehaviour
             o[i] = o[j];
             o[j] = tmp;
         }
-
         return o;
     }
 
+    // called by AccidentAutoCutscene when the accident scene is over
     public void BeginMission()
     {
         if (missionStarted) return;
@@ -273,9 +313,9 @@ public partial class Level2Manager : MonoBehaviour
         missionStarted = true;
         phase = 1;
         life = 100f;
+        shownLife = 100f;
 
         SetCinematic(false);
-
         patientGroup.SetActive(true);
         phoneButton.SetActive(true);
 
@@ -285,7 +325,6 @@ public partial class Level2Manager : MonoBehaviour
     IEnumerator AlertRoutine()
     {
         yield return new WaitForSeconds(0.5f);
-
         Tick(0);
         ShowAlert();
     }
@@ -294,43 +333,33 @@ public partial class Level2Manager : MonoBehaviour
     {
         barTop.SetActive(on);
         barBottom.SetActive(on);
+        foreach (GameObject g in hudObjects)
+            if (g != null) g.SetActive(!on);
     }
+
+    // ------------------------------------------------------------ UPDATE
 
     void Update()
     {
         PulseEnvelope();
         PulsePhone();
+        UpdateFade();
 
-        if (faPanel.activeSelf)
-        {
-            torsoRT.localScale = new Vector3(
-                1f,
-                1f + 0.05f * Mathf.Sin(Time.unscaledTime * 2.4f),
-                1f
-            );
-        }
+        if (faPanel != null && faPanel.activeSelf)
+            torsoRT.localScale = new Vector3(1f, 1f + 0.05f * Mathf.Sin(Time.unscaledTime * 2.4f), 1f);
 
-        if (tracing && !ended)
-            UpdateTrace();
-
-        if (!ended && Input.GetKeyDown(KeyCode.M))
-            ToggleBigMap();
-
+        if (tracing && !ended) UpdateTrace();
+        if (!ended && MapKeyPressed()) ToggleBigMap();
         UpdateMaps();
 
-        if (messageText != null &&
-            messageText.text != "" &&
-            Time.time > messageUntil)
-        {
+        if (messageText != null && messageText.text != "" && Time.time > messageUntil)
             messageText.text = "";
-        }
 
         if (ended || !missionStarted) return;
 
         if (!firstAidDone)
         {
-            life -= Time.deltaTime * 100f / patientLifeSeconds *
-                    (busy ? 0.5f : 1f);
+            life -= Time.deltaTime * 100f / patientLifeSeconds * (busy ? 0.5f : 1f);
 
             if (life <= 0f)
             {
@@ -342,9 +371,34 @@ public partial class Level2Manager : MonoBehaviour
         }
 
         if (!busy && panelsOpen == 0)
+        {
             HandlePhase();
+        }
+        else
+        {
+            promptText.text = "";
+            if (busy) objectiveText.text = "";
+        }
 
         UpdateBars();
+    }
+
+    void UpdateFade()
+    {
+        if (titleCard == null || !titleCard.activeSelf) return;
+
+        float t = Time.time - fadeStart;
+        float a = t < 1.6f ? 1f : 1f - (t - 1.6f) / 1.2f;
+
+        if (a <= 0f)
+        {
+            titleCard.SetActive(false);
+            return;
+        }
+
+        fadeImg.color = new Color(0f, 0f, 0f, a);
+        Color c1 = RedBright; c1.a = a; fadeTitle.color = c1;
+        Color c2 = Gold; c2.a = a; fadeSub.color = c2;
     }
 
     void HandlePhase()
@@ -356,61 +410,39 @@ public partial class Level2Manager : MonoBehaviour
 
         float dPatient = Flat(player.position, injured.position);
         bool nearPatient = dPatient <= reachDistance;
-
-        float dDriver = driver != null
-            ? Flat(player.position, driver.position)
-            : 999f;
+        float dDriver = driver != null ? Flat(player.position, driver.position) : 999f;
 
         switch (phase)
         {
             case 1:
                 objective = "Open the ALERT (top-right) and call the right department!";
-                if (nearPatient)
-                    prompt = "Call the ambulance first! Click the ALERT envelope.";
+                if (nearPatient) prompt = "Call the ambulance first! Click the ALERT envelope.";
                 break;
 
             case 2:
-                objective = "Run to the injured person  (" +
-                            Mathf.RoundToInt(dPatient) + " m)";
-                if (nearPatient)
-                    StartCoroutine(FirstAidRoutine());
+                objective = "Run to the injured person  (" + Mathf.RoundToInt(dPatient) + " m)";
+                if (nearPatient) StartCoroutine(FirstAidRoutine());
                 break;
 
             case 3:
                 objective = "The ambulance is taking the patient to hospital...";
                 break;
 
-            case 4:
-                objective = "Open your PHONE (top-right) and call 911 for the police";
-                break;
-
-            case 5:
-                objective = "The police are arriving...";
-                break;
-
             case 6:
-                objective = "Go to the driver and question him  (" +
-                            Mathf.RoundToInt(dDriver) + " m)";
-
+                objective = "Go to the driver and question him  (" + Mathf.RoundToInt(dDriver) + " m)";
                 if (dDriver <= 3.2f)
                 {
                     prompt = "Press ENTER to question the driver";
-
-                    if (Input.GetKeyDown(KeyCode.Return))
-                        ShowQuestions();
+                    if (EnterPressed()) ShowQuestions();
                 }
                 break;
 
             case 7:
-                objective = "Go back to the driver and check his license  (" +
-                            Mathf.RoundToInt(dDriver) + " m)";
-
+                objective = "Go back to the driver and check his license  (" + Mathf.RoundToInt(dDriver) + " m)";
                 if (dDriver <= 3.2f)
                 {
                     prompt = "Press ENTER to check the license";
-
-                    if (Input.GetKeyDown(KeyCode.Return))
-                        ShowLicense();
+                    if (EnterPressed()) ShowLicense();
                 }
                 break;
 
@@ -427,6 +459,8 @@ public partial class Level2Manager : MonoBehaviour
         promptText.text = prompt;
     }
 
+    // ------------------------------------------------------------ ALERT / AMBULANCE
+
     bool AmbulanceCalled()
     {
         return phase >= 2;
@@ -434,15 +468,10 @@ public partial class Level2Manager : MonoBehaviour
 
     void ShowAlert()
     {
-        if (alertPanel.activeSelf || AmbulanceCalled())
-            return;
+        if (ended || alertPanel.activeSelf || AmbulanceCalled()) return;
 
-        float d = (player != null && injured != null)
-            ? Flat(player.position, injured.position)
-            : 0f;
-
-        alertDist.text = "DISTANCE: " + Mathf.RoundToInt(d) +
-                         " m     |     Press M for the map";
+        float d = (player != null && injured != null) ? Flat(player.position, injured.position) : 0f;
+        alertDist.text = "DISTANCE: " + Mathf.RoundToInt(d) + " m     |     Press M for the map";
 
         Open(alertPanel);
         envelopeButton.SetActive(false);
@@ -454,9 +483,7 @@ public partial class Level2Manager : MonoBehaviour
         if (!alertPanel.activeSelf) return;
 
         alertPanel.SetActive(false);
-
-        if (!AmbulanceCalled())
-            envelopeButton.SetActive(true);
+        if (!AmbulanceCalled() && !ended) envelopeButton.SetActive(true);
 
         CloseCursor();
         ClearSelection();
@@ -473,7 +500,6 @@ public partial class Level2Manager : MonoBehaviour
 
             Tick(1);
             scene.CallAmbulance();
-
             Say("Ambulance is on the way! Run to the injured person!");
 
             CloseAlert();
@@ -492,12 +518,15 @@ public partial class Level2Manager : MonoBehaviour
     void Wrong(string text)
     {
         mistakes++;
-        life = Mathf.Max(5f, life - wrongPenaltyPercent);
+        string full = text;
 
-        string full = text + "  (-" + wrongPenaltyPercent +
-                      "% patient condition)";
+        if (!firstAidDone)
+        {
+            life = Mathf.Max(5f, life - wrongPenaltyPercent);
+            full += "  (-" + wrongPenaltyPercent + "% patient condition)";
+        }
 
-        alertWarn.text = full;
+        if (alertWarn != null) alertWarn.text = full;
         Say(full);
     }
 
@@ -508,99 +537,21 @@ public partial class Level2Manager : MonoBehaviour
 
     public void Say(string text)
     {
+        if (messageText == null) return;
         messageText.text = text;
         messageUntil = Time.time + 6f;
     }
-
-void BuildAidTrace(int path)
+    public bool IsLevel2ChecklistComplete()
 {
-    Vector2[] points;
+    if (checklistItems == null || checklistItems.Count != 7)
+        return false;
 
-    switch (path)
+    foreach (CheckItem item in checklistItems)
     {
-        case 0:
-            points = new Vector2[]
-            {
-                new Vector2(-190, 45),
-                new Vector2(-155, 15),
-                new Vector2(-120, -15),
-                new Vector2(-85, 15),
-                new Vector2(-55, 45)
-            };
-            break;
-
-        case 1:
-            points = new Vector2[]
-            {
-                new Vector2(85, 65),
-                new Vector2(120, 75),
-                new Vector2(155, 55),
-                new Vector2(165, 20),
-                new Vector2(135, 0),
-                new Vector2(100, 15),
-                new Vector2(85, 65)
-            };
-            break;
-
-        case 2:
-            points = new Vector2[]
-            {
-                new Vector2(-275, 20),
-                new Vector2(-255, 30),
-                new Vector2(-230, 20),
-                new Vector2(-225, -10),
-                new Vector2(-250, -25),
-                new Vector2(-275, -10),
-                new Vector2(-275, 20)
-            };
-            break;
-
-        case 3:
-            points = new Vector2[]
-            {
-                new Vector2(-205, 80),
-                new Vector2(-120, 90),
-                new Vector2(-30, 90),
-                new Vector2(60, 90),
-                new Vector2(180, 80),
-                new Vector2(220, 35),
-                new Vector2(220, -35),
-                new Vector2(150, -85),
-                new Vector2(50, -90),
-                new Vector2(-50, -90),
-                new Vector2(-150, -80),
-                new Vector2(-205, -35),
-                new Vector2(-205, 80)
-            };
-            break;
-
-        default:
-            return;
+        if (!item.done)
+            return false;
     }
 
-    tracePts.Clear();
-    traceDots.Clear();
-    traceCol = aidSteps[path].col;
-
-    for (int i = 0; i < points.Length; i++)
-    {
-        tracePts.Add(points[i]);
-
-        RectTransform dot = MakeRect(
-            "TraceDot" + i,
-            dotsRoot,
-            CENTER,
-            points[i],
-            new Vector2(22, 22)
-        );
-
-        Image img = dot.gameObject.AddComponent<Image>();
-        img.sprite = circleSprite;
-        img.color = traceCol;
-        img.raycastTarget = false;
-
-        traceDots.Add(dot);
-    }
+    return true;
 }
-
 }
