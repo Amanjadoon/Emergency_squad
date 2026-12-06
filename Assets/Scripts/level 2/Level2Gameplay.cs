@@ -241,156 +241,202 @@ public partial class Level2Manager
 
     // ------------------------------------------------------------ TRACE PATTERNS
 
-    Vector2[] GetTracePoints(int path)
+    
+Vector2[] GetTracePoints(int path)
+{
+    PatientPanelView view =
+        diagram.GetComponentInChildren<PatientPanelView>(true);
+
+    Vector2 chest = view != null && view.tracePositionsReady
+        ? view.chestTraceCenter
+        : new Vector2(-150, 0);
+
+    Vector2 leg = view != null && view.tracePositionsReady
+        ? view.legTraceCenter
+        : new Vector2(110, 36);
+
+    Vector2 neck = view != null && view.tracePositionsReady
+        ? view.neckTraceCenter
+        : new Vector2(-250, 0);
+
+    switch (path)
     {
-        switch (path)
-        {
-            // 1. HEARTBEAT: CONNECT THE DOTS
-            case 0:
-                return new Vector2[]
-                {
-                    new Vector2(-260, 0),
-                    new Vector2(-210, 0),
-                    new Vector2(-170, 0),
-                    new Vector2(-140, 45),
-                    new Vector2(-110, -45),
-                    new Vector2(-70, 85),
-                    new Vector2(-30, -65),
-                    new Vector2(0, 0),
-                    new Vector2(65, 0),
-                    new Vector2(130, 0),
-                    new Vector2(195, 0),
-                    new Vector2(260, 0)
-                };
+        // HEARTBEAT: around the actual chest
+        case 0:
+            return new Vector2[]
+            {
+                chest + new Vector2(-65, 0),
+                chest + new Vector2(-45, 0),
+                chest + new Vector2(-25, 0),
+                chest + new Vector2(-12, 15),
+                chest + new Vector2(0, -15),
+                chest + new Vector2(15, 28),
+                chest + new Vector2(28, -20),
+                chest + new Vector2(40, 0),
+                chest + new Vector2(55, 0),
+                chest + new Vector2(70, 0)
+            };
 
-            // 2. BANDAGE: CIRCULAR WRAPPING MOVEMENT
-            case 1:
-                return new Vector2[]
-                {
-                    new Vector2(0, 0),
-                    new Vector2(35, 0),
-                    new Vector2(35, 35),
-                    new Vector2(0, 55),
-                    new Vector2(-45, 35),
-                    new Vector2(-55, -20),
-                    new Vector2(-20, -65),
-                    new Vector2(45, -65),
-                    new Vector2(95, -15),
-                    new Vector2(90, 55),
-                    new Vector2(35, 105),
-                    new Vector2(-45, 110),
-                    new Vector2(-115, 55),
-                    new Vector2(-125, -40),
-                    new Vector2(-65, -125),
-                    new Vector2(40, -145),
-                    new Vector2(145, -90),
-                    new Vector2(175, 25),
-                    new Vector2(120, 145)
-                };
+        // BANDAGE: around the actual leg
+        case 1:
+            return new Vector2[]
+            {
+                leg + new Vector2(-30, 0),
+                leg + new Vector2(-20, 20),
+                leg + new Vector2(0, 28),
+                leg + new Vector2(20, 20),
+                leg + new Vector2(30, 0),
+                leg + new Vector2(20, -20),
+                leg + new Vector2(0, -28),
+                leg + new Vector2(-20, -20),
+                leg + new Vector2(-30, 0)
+            };
 
-            // 3. NECK COLLAR: TRACE AROUND THE NECK
-            case 2:
-    return new Vector2[]
-    {
-        new Vector2(-305, 15),
-        new Vector2(-290, 35),
-        new Vector2(-270, 45),
-        new Vector2(-250, 48),
-        new Vector2(-230, 45),
-        new Vector2(-210, 35),
-        new Vector2(-195, 15),
-        new Vector2(-200, -10),
-        new Vector2(-220, -28),
-        new Vector2(-250, -35),
-        new Vector2(-280, -28),
-        new Vector2(-300, -10),
-        new Vector2(-305, 15)
-    };
+        // COLLAR: around the actual neck
+        case 2:
+            return new Vector2[]
+            {
+                neck + new Vector2(-28, 0),
+                neck + new Vector2(-20, 15),
+                neck + new Vector2(0, 20),
+                neck + new Vector2(20, 15),
+                neck + new Vector2(28, 0),
+                neck + new Vector2(20, -15),
+                neck + new Vector2(0, -20),
+                neck + new Vector2(-20, -15),
+                neck + new Vector2(-28, 0)
+            };
 
-            // 4. BLANKET: PREVIOUS ROUNDED RECTANGLE PATTERN
-            default:
-                return new Vector2[]
-                {
-                    new Vector2(-220, 90),
-                    new Vector2(-150, 90),
-                    new Vector2(-70, 90),
-                    new Vector2(70, 90),
-                    new Vector2(150, 90),
-                    new Vector2(220, 90),
-                    new Vector2(220, 35),
-                    new Vector2(220, -35),
-                    new Vector2(220, -90),
-                    new Vector2(150, -90),
-                    new Vector2(70, -90),
-                    new Vector2(-70, -90),
-                    new Vector2(-150, -90),
-                    new Vector2(-220, -90),
-                    new Vector2(-220, -35),
-                    new Vector2(-220, 35),
-                    new Vector2(-220, 90)
-                };
-        }
+        // BLANKET
+        default:
+            return new Vector2[]
+            {
+                new Vector2(-220, 90),
+                new Vector2(-150, 90),
+                new Vector2(-70, 90),
+                new Vector2(70, 90),
+                new Vector2(150, 90),
+                new Vector2(220, 90),
+                new Vector2(220, 35),
+                new Vector2(220, -35),
+                new Vector2(220, -90),
+                new Vector2(150, -90),
+                new Vector2(70, -90),
+                new Vector2(-70, -90),
+                new Vector2(-150, -90),
+                new Vector2(-220, -90),
+                new Vector2(-220, -35),
+                new Vector2(-220, 35),
+                new Vector2(-220, 90)
+            };
     }
+}
+
 
     // ------------------------------------------------------------ TRACE SYSTEM
 
-    void BeginTrace(int s)
+
+void BeginTrace(int s)
+{
+    AidStep st = aidSteps[s];
+
+    Vector2[] pts = GetTracePoints(st.path);
+
+    // Move tracing patterns onto the real patient's body
+    if (patientView != null && patientView.tracePositionsReady)
     {
-        AidStep st = aidSteps[s];
+        Vector2 target = Vector2.zero;
 
-        Vector2[] pts = GetTracePoints(st.path);
+        bool useRealPosition = true;
 
-        ClearChildren(dotsRoot);
-        ClearChildren(linksRoot);
+        if (st.path == 0)
+            target = patientView.chestTraceCenter;
+        else if (st.path == 1)
+            target = patientView.legTraceCenter;
+        else if (st.path == 2)
+            target = patientView.neckTraceCenter;
+        else
+            useRealPosition = false;
 
-        traceDots.Clear();
-        tracePts.Clear();
-
-        traceCol = st.col;
-
-        for (int i = 0; i < pts.Length; i++)
+        if (useRealPosition && pts.Length > 0)
         {
-            tracePts.Add(pts[i]);
+            float minX = float.MaxValue;
+            float maxX = float.MinValue;
+            float minY = float.MaxValue;
+            float maxY = float.MinValue;
 
-            RectTransform dot = MakeRect(
-                "TraceDot" + i,
-                dotsRoot,
-                CENTER,
-                pts[i],
-                new Vector2(34, 34)
+            foreach (Vector2 p in pts)
+            {
+                minX = Mathf.Min(minX, p.x);
+                maxX = Mathf.Max(maxX, p.x);
+                minY = Mathf.Min(minY, p.y);
+                maxY = Mathf.Max(maxY, p.y);
+            }
+
+            Vector2 oldCenter = new Vector2(
+                (minX + maxX) * 0.5f,
+                (minY + maxY) * 0.5f
             );
 
-            Image img = dot.gameObject.AddComponent<Image>();
+            Vector2 offset = target - oldCenter;
 
-            img.sprite = circleSprite;
-            img.color = new Color(1f, 1f, 1f, 0.5f);
-            img.raycastTarget = false;
-
-            CreateText(
-                "N",
-                dot,
-                (i + 1).ToString(),
-                18,
-                Navy,
-                CENTER,
-                Vector2.zero,
-                new Vector2(34, 34),
-                FontStyles.Bold,
-                0f,
-                TextAlignmentOptions.Center
-            );
-
-            traceDots.Add(dot);
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] += offset;
         }
-
-        traceIdx = 0;
-        tracing = true;
-        wasDown = false;
-
-        traceDots[0].GetComponent<Image>().color = Gold;
-
-        faProgress.text = "TRACE  0 / " + traceDots.Count;
     }
+
+    ClearChildren(dotsRoot);
+    ClearChildren(linksRoot);
+
+    traceDots.Clear();
+    tracePts.Clear();
+
+    traceCol = st.col;
+
+    for (int i = 0; i < pts.Length; i++)
+    {
+        tracePts.Add(pts[i]);
+
+        RectTransform dot = MakeRect(
+            "TraceDot" + i,
+            dotsRoot,
+            CENTER,
+            pts[i],
+            new Vector2(24, 24)
+        );
+
+        Image img = dot.gameObject.AddComponent<Image>();
+
+        img.sprite = circleSprite;
+        img.color = new Color(1f, 1f, 1f, 0.5f);
+        img.raycastTarget = false;
+
+        CreateText(
+            "N",
+            dot,
+            (i + 1).ToString(),
+            14,
+            Navy,
+            CENTER,
+            Vector2.zero,
+            new Vector2(24, 24),
+            FontStyles.Bold,
+            0f,
+            TextAlignmentOptions.Center
+        );
+
+        traceDots.Add(dot);
+    }
+
+    traceIdx = 0;
+    tracing = true;
+    wasDown = false;
+
+    traceDots[0].GetComponent<Image>().color = Gold;
+
+    faProgress.text = "TRACE  0 / " + traceDots.Count;
+}
+
 
     void UpdateTrace()
     {

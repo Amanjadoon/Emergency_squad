@@ -5,9 +5,40 @@ using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TMPro;
-
 public partial class Level2Manager
 {
+    public Sprite driverFaceSprite; 
+    Sprite cachedDriverSprite;
+    PatientPanelView patientView;
+
+Sprite LoadDriverSprite()
+{
+    if (cachedDriverSprite != null)
+        return cachedDriverSprite;
+
+    // 1. Inspector slot, if you ever fill it
+    Sprite s = driverFaceSprite;
+
+    // 2. Assets/Resources/driver.png imported as a Sprite
+    if (s == null)
+        s = Resources.Load<Sprite>("driver");
+
+    // 3. Assets/Resources/driver.png imported as a plain Texture
+    if (s == null)
+    {
+        Texture2D t = Resources.Load<Texture2D>("driver");
+
+        if (t != null)
+            s = Sprite.Create(t, new Rect(0, 0, t.width, t.height),
+                              new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    if (s == null)
+        Debug.LogWarning("Driver sprite not found. Put driver.png inside Assets/Resources.");
+
+    cachedDriverSprite = s;
+    return s;
+}
     void RefreshChecklist()
     {
         int count = 0;
@@ -443,7 +474,32 @@ RectTransform Group(Transform p, string n, float rot)
     g.localEulerAngles = new Vector3(0, 0, rot);
     return g;
 }
+Sprite cachedPatientSprite;
 
+Sprite LoadPatientSprite()
+{
+    if (cachedPatientSprite != null)
+        return cachedPatientSprite;
+
+    // Assets/Resources/patient.png imported as a Sprite
+    Sprite s = Resources.Load<Sprite>("patient");
+
+    // or imported as a plain Texture
+    if (s == null)
+    {
+        Texture2D t = Resources.Load<Texture2D>("patient");
+
+        if (t != null)
+            s = Sprite.Create(t, new Rect(0, 0, t.width, t.height),
+                              new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    if (s == null)
+        Debug.LogWarning("Patient sprite not found. Put patient.png inside Assets/Resources.");
+
+    cachedPatientSprite = s;
+    return s;
+}
 // Smooth curved tube drawn with small dots (quadratic bezier)
 void Curve(Transform p, Vector2 a, Vector2 c, Vector2 b,
            float size, Color col, float t0 = 0f, float t1 = 1f)
@@ -687,7 +743,11 @@ void BuildDiagram(Transform parent)
     Color hair = new Color(0.09f, 0.055f, 0.04f);
     Color hairL = new Color(0.22f, 0.14f, 0.10f);
     Color shoe = new Color(0.07f, 0.08f, 0.11f);
-
+    
+        // everything from here to the injury is the drawn patient; keep it in its own group
+    RectTransform realDiagram = diagram;
+    RectTransform drawnBody = MakeRect("DrawnBody", realDiagram, CENTER, Vector2.zero, dSize);
+    diagram = drawnBody;
     // ---------- BODY SHADOW ----------
     RBox(diagram, 640, 214, -12, -7, Alpha(Color.black, 0.18f), 70);
     RBox(diagram, 610, 196, -12, -4, Alpha(Color.black, 0.18f), 66);
@@ -801,19 +861,57 @@ void BuildDiagram(Transform parent)
     Dot(diagram, 24, 15, 110, 36, new Color(0.82f, 0.08f, 0.08f));
     Dot(diagram, 7, 5, 104, 40, new Color(0.96f, 0.42f, 0.42f));
     RBox(diagram, 4, 14, 122, 18, new Color(0.62f, 0.04f, 0.04f), 2);
+    diagram = realDiagram;
+    RBox(diagram, 4, 14, 122, 18, new Color(0.62f, 0.04f, 0.04f), 2);
 
+    diagram = realDiagram;
+
+    // ---------- LIVE PATIENT (the real "Injured patient" model) ----------
+    RectTransform pr = MakeRect(
+        "PatientView",
+        diagram,
+        CENTER,
+        new Vector2(-4, 0),
+        new Vector2(672, 202)
+    );
+
+    RawImage pri = pr.gameObject.AddComponent<RawImage>();
+    pri.raycastTarget = false;
+    pri.enabled = false;
+
+    PatientPanelView ppv = pr.gameObject.AddComponent<PatientPanelView>();
+    patientView = ppv;
+    ppv.image = pri;
+    ppv.fallback = drawnBody.gameObject;
+    ppv.getSource = () => injured;
+
+    
     // ---------- KEEP ROOT ----------
     keepRoot = MakeRect("Keep", diagram, CENTER, Vector2.zero, dSize);
 
     // ====================================================
     //  REAL BANDAGE ON THE LEG (elastic wrap + gauze + tape)
     // ====================================================
-    RectTransform pad = MakeRect("Pad", diagram, CENTER, Vector2.zero, dSize);
+    RectTransform pad = MakeRect(
+    "Pad",
+    diagram,
+    CENTER,
+    Vector2.zero,
+    dSize * 0.3f
+);
+RectTransform bandageArt = MakeRect(
+    "BandageArt",
+    pad,
+    CENTER,
+    Vector2.zero,
+    new Vector2(672, 202)
+);
 
+bandageArt.localScale = new Vector3(0.65f, 0.65f, 1f);
     Color wrap = new Color(0.95f, 0.92f, 0.84f);
     Color wrapD = new Color(0.80f, 0.76f, 0.67f);
 
-    RBox(pad, 100, 72, 112, 33, Alpha(Color.black, 0.30f), 24);
+    RBox(bandageArt, 65, 48, 112, 33, Alpha(Color.black, 0.30f), 18);
 
     for (int i = 0; i < 8; i++)
     {
@@ -959,8 +1057,17 @@ collarOnPatient.SetActive(false);
     // ---------- ROOTS ----------
     linksRoot = MakeRect("Links", diagram, CENTER, Vector2.zero, dSize);
     dotsRoot = MakeRect("Dots", diagram, CENTER, Vector2.zero, dSize);
-}
+    // Connect treatment overlays to the real patient's body
+// Connect treatment overlays to the real patient's body
+ppv.legRoot = pad;
+ppv.collarRoot = cRoot;
+ppv.blanketRoot = blRoot;
+ppv.chestRoot = sRoot;
 
+// Rebuild after assigning all references
+ppv.enabled = false;
+ppv.enabled = true;
+}
 // ============================================================
 //  TOOL ICONS  (drawn inside a ~76 x 76 tile)
 // ============================================================
@@ -1757,9 +1864,31 @@ void BuildLicensePortrait(
     bg.color = licensePhoto
         ? new Color(0.72f, 0.79f, 0.84f)
         : new Color(0.22f, 0.32f, 0.43f);
+        bg.raycastTarget = false;
 
     root.gameObject.AddComponent<RectMask2D>();
+        // DRIVER: use the sprite instead of the drawn face
+      
 
+        Sprite driverSprite = LoadDriverSprite();
+
+    if (!licensePhoto && driverSprite != null)
+    {
+        RectTransform face = MakeRect(
+            "DriverFace",
+            root,
+            CENTER,
+            Vector2.zero,
+            new Vector2(s, s)
+        );
+
+        Image faceImg = face.gameObject.AddComponent<Image>();
+        faceImg.sprite = driverSprite;
+        faceImg.preserveAspect = true;
+        faceImg.raycastTarget = false;
+
+        return;
+    }
     Color skin = licensePhoto
         ? new Color(0.70f, 0.46f, 0.32f)
         : new Color(0.87f, 0.65f, 0.51f);
@@ -1902,7 +2031,6 @@ void BuildLicensePortrait(
         s * 0.08f, -s * 0.43f, white, 25f);
 }
 
-
     void BuildEndPanel()
     {
         Transform eContent;
@@ -1976,6 +2104,7 @@ void BuildLicensePortrait(
         bgI.color = bg;
         bgI.raycastTarget = false;
         root.gameObject.AddComponent<RectMask2D>();
+    
 
         Color skinDark = skin * 0.88f;
         skinDark.a = 1f;

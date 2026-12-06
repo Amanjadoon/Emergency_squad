@@ -33204,6 +33204,7 @@ MonoBehaviour:
   wrongPenaltyPercent: 15
   reachDistance: 3.2
   menuSceneIndex: 0
+  driverFaceSprite: {fileID: 2648297945489299766, guid: 025f14ff236d9f84a90f01af5d5d2ac4, type: 3}
 --- !u!1001 &1422368003
 PrefabInstance:
   m_ObjectHideFlags: 0

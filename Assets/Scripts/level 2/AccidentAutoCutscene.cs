@@ -1,4 +1,3 @@
-
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -18,16 +17,29 @@ public class AccidentAutoCutscene : MonoBehaviour
     public float playerDistance = 12f;
 
     class Person
-{
-    public Transform root, model;
-    public Animator animator;
+    {
+        public Transform root, model;
+        public Animator animator;
 
-    public Transform leftArm, rightArm;
-    public Transform leftLeg, rightLeg;
+        public Transform leftArm, rightArm;
+        public Transform leftLeg, rightLeg;
 
-    public Quaternion leftArmBase, rightArmBase;
-    public Quaternion leftLegBase, rightLegBase;
-}
+        public Transform leftLowerArm, rightLowerArm;
+        public Transform leftLowerLeg, rightLowerLeg;
+
+        // each bone's rotation relative to the model, captured at rest
+        public Quaternion leftArmRel, rightArmRel;
+        public Quaternion leftLowerArmRel, rightLowerArmRel;
+        public Quaternion leftLegRel, rightLegRel;
+        public Quaternion leftLowerLegRel, rightLowerLegRel;
+
+        public bool hasBones;
+        public bool flail;
+        public int walkFrame = -1;
+
+        public Vector3 baseModelPos;
+    }
+
     Level2Manager mgr;
     Vector3 c, axis, side;
 
@@ -45,6 +57,9 @@ public class AccidentAutoCutscene : MonoBehaviour
     float flashTimer;
     bool flip;
 
+    // true while the victim is being thrown by the car (don't snap to ground then)
+    bool victimInAir;
+
     // ------------------------------------------------------------
     // SETUP
     // ------------------------------------------------------------
@@ -58,19 +73,19 @@ public class AccidentAutoCutscene : MonoBehaviour
         }
 
         if (patientCharacter == null ||
-    driverCharacter == null ||
-    policeCharacter == null)
-{
-    Debug.LogError(
-        "Missing references on " + gameObject.name +
-        " | Patient: " + (patientCharacter != null) +
-        " | Driver: " + (driverCharacter != null) +
-        " | Police: " + (policeCharacter != null)
-    );
+            driverCharacter == null ||
+            policeCharacter == null)
+        {
+            Debug.LogError(
+                "Missing references on " + gameObject.name +
+                " | Patient: " + (patientCharacter != null) +
+                " | Driver: " + (driverCharacter != null) +
+                " | Police: " + (policeCharacter != null)
+            );
 
-    enabled = false;
-    return;
-}
+            enabled = false;
+            return;
+        }
 
         CollectBounds();
 
@@ -83,7 +98,10 @@ public class AccidentAutoCutscene : MonoBehaviour
         side.Normalize();
 
         c = transform.position;
-        c.y = SurfaceY(c, c.y) + heightOffset;
+        c.y = FindGroundY(c) + heightOffset;
+
+        // Remove this line once everything sits correctly
+        Debug.Log("AccidentAutoCutscene ground Y = " + c.y);
 
         // Vehicles
         hitCar = BuildCar("HitCar",
@@ -161,67 +179,79 @@ public class AccidentAutoCutscene : MonoBehaviour
         wrapper.transform.SetPositionAndRotation(position, rotation);
 
         character.SetParent(wrapper.transform, true);
-
         character.localPosition = Vector3.zero;
-        Renderer[] renderers = character.GetComponentsInChildren<Renderer>();
-
-if (renderers.Length > 0)
-{
-    Bounds bounds = renderers[0].bounds;
-
-    foreach (Renderer r in renderers)
-        bounds.Encapsulate(r.bounds);
-
-    float bottom = bounds.min.y;
-
-    character.position += Vector3.up * (wrapper.transform.position.y - bottom);
-}
         character.localRotation = Quaternion.identity;
 
         p.root = wrapper.transform;
-p.model = character;
+        p.model = character;
 
-p.animator = character.GetComponent<Animator>();
+        // Make skinned mesh bounds accurate so ground snapping is reliable
+        foreach (SkinnedMeshRenderer smr in
+                 character.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            smr.updateWhenOffscreen = true;
+        }
 
-if (p.animator == null)
-    p.animator = character.GetComponentInChildren<Animator>();
+        // Lift the model inside the wrapper so its feet sit at the wrapper origin
+        Renderer[] characterRenderers =
+            character.GetComponentsInChildren<Renderer>();
 
-if (p.animator != null && p.animator.isHuman)
-{
-    p.leftArm = p.animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-    p.rightArm = p.animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        if (characterRenderers.Length > 0)
+        {
+            Bounds bounds = characterRenderers[0].bounds;
 
-    p.leftLeg = p.animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-    p.rightLeg = p.animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            foreach (Renderer r in characterRenderers)
+                bounds.Encapsulate(r.bounds);
 
-    if (p.leftArm != null)
-        p.leftArmBase = p.leftArm.localRotation;
+            float lift = wrapper.transform.position.y - bounds.min.y;
+            character.localPosition = new Vector3(0f, lift, 0f);
+        }
 
-    if (p.rightArm != null)
-        p.rightArmBase = p.rightArm.localRotation;
+        p.baseModelPos = character.localPosition;
 
-    if (p.leftLeg != null)
-        p.leftLegBase = p.leftLeg.localRotation;
-
-    if (p.rightLeg != null)
-        p.rightLegBase = p.rightLeg.localRotation;
-}
-
-        CapsuleCollider col = wrapper.GetComponent<CapsuleCollider>();
-
-        if (col == null)
-            col = wrapper.AddComponent<CapsuleCollider>();
-
+        CapsuleCollider col = wrapper.AddComponent<CapsuleCollider>();
         col.center = new Vector3(0f, 0.9f, 0f);
         col.radius = 0.35f;
         col.height = 1.8f;
 
-        if (character.GetComponent<Animator>() == null)
-        {
-            Animator animator = character.GetComponentInChildren<Animator>();
+        p.animator = character.GetComponent<Animator>();
 
-            if (animator == null)
-                Debug.LogWarning(rootName + " has no Animator.");
+        if (p.animator == null)
+            p.animator = character.GetComponentInChildren<Animator>();
+
+        if (p.animator != null && p.animator.isHuman)
+        {
+            p.leftArm = p.animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            p.rightArm = p.animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            p.leftLowerArm = p.animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            p.rightLowerArm = p.animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            p.leftLeg = p.animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+            p.rightLeg = p.animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            p.leftLowerLeg = p.animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+            p.rightLowerLeg = p.animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+
+            // If the rig rests in a T-pose, bring the arms down first
+            LowerArm(p, p.leftArm, p.leftLowerArm);
+            LowerArm(p, p.rightArm, p.rightLowerArm);
+
+            Quaternion mr = p.model.rotation;
+
+            p.leftArmRel = RelRot(mr, p.leftArm);
+            p.rightArmRel = RelRot(mr, p.rightArm);
+            p.leftLowerArmRel = RelRot(mr, p.leftLowerArm);
+            p.rightLowerArmRel = RelRot(mr, p.rightLowerArm);
+            p.leftLegRel = RelRot(mr, p.leftLeg);
+            p.rightLegRel = RelRot(mr, p.rightLeg);
+            p.leftLowerLegRel = RelRot(mr, p.leftLowerLeg);
+            p.rightLowerLegRel = RelRot(mr, p.rightLowerLeg);
+
+            p.hasBones = p.leftArm != null && p.rightArm != null &&
+                         p.leftLeg != null && p.rightLeg != null;
+
+            // All animation is done from code, so the Animator must not
+            // overwrite the bones every frame. Disabling it keeps the pose.
+            p.animator.applyRootMotion = false;
+            p.animator.enabled = false;
         }
 
         return p;
@@ -270,6 +300,45 @@ if (p.animator != null && p.animator.isHuman)
             else if (b.size.y < 1.5f)
                 flatBounds.Add(b);
         }
+    }
+
+    // Finds the real ground height under a point using physics colliders.
+    // Falls back to renderer bounds, then to the point's own Y.
+    float FindGroundY(Vector3 p)
+    {
+        Vector3 start = new Vector3(p.x, p.y + 50f, p.z);
+
+        RaycastHit[] hits = Physics.RaycastAll(
+            start, Vector3.down, 150f,
+            ~0, QueryTriggerInteraction.Ignore);
+
+        bool found = false;
+        float best = p.y;
+        float bestDiff = float.MaxValue;
+
+        foreach (RaycastHit h in hits)
+        {
+            if (player != null && h.collider.transform.IsChildOf(player))
+                continue;
+
+            if (h.normal.y < 0.7f)
+                continue;
+
+            // pick the surface closest to where this object was placed
+            float diff = Mathf.Abs(h.point.y - p.y);
+
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = h.point.y;
+                found = true;
+            }
+        }
+
+        if (found)
+            return best;
+
+        return SurfaceY(p, p.y);
     }
 
     float SurfaceY(Vector3 p, float fallback)
@@ -346,6 +415,74 @@ if (p.animator != null && p.animator.isHuman)
     }
 
     // ------------------------------------------------------------
+    // GROUND SNAPPING
+    // ------------------------------------------------------------
+
+    void LateUpdate()
+    {
+        ApplyPose(victim);
+        ApplyPose(driverP);
+        ApplyPose(officerA);
+        ApplyPose(officerB1);
+        ApplyPose(officerB2);
+
+        Ground(driverP);
+        Ground(officerA);
+        Ground(officerB1);
+        Ground(officerB2);
+
+        if (!victimInAir)
+            Ground(victim);
+    }
+
+    // Moves the character's root vertically so the lowest point of its
+    // visible mesh touches the ground surface beneath it.
+    void Ground(Person p)
+    {
+        if (p == null || p.root == null || !p.root.gameObject.activeInHierarchy)
+            return;
+
+        Renderer[] rs = p.root.GetComponentsInChildren<Renderer>();
+
+        if (rs.Length == 0)
+            return;
+
+        Bounds b = rs[0].bounds;
+
+        foreach (Renderer r in rs)
+            b.Encapsulate(r.bounds);
+
+        Vector3 start = new Vector3(b.center.x, b.max.y + 50f, b.center.z);
+
+        RaycastHit[] hits = Physics.RaycastAll(
+            start, Vector3.down, 100f,
+            ~0, QueryTriggerInteraction.Ignore);
+
+        float best = float.NegativeInfinity;
+
+        foreach (RaycastHit h in hits)
+        {
+            if (h.collider.transform.IsChildOf(p.root))
+                continue;
+
+            if (h.normal.y < 0.7f)
+                continue;
+
+            // ignore roofs, awnings and anything well above the character
+            if (h.point.y > b.max.y + 0.5f)
+                continue;
+
+            if (h.point.y > best)
+                best = h.point.y;
+        }
+
+        if (best == float.NegativeInfinity)
+            return;
+
+        p.root.position += Vector3.up * (best - b.min.y);
+    }
+
+    // ------------------------------------------------------------
     // CUTSCENE
     // ------------------------------------------------------------
 
@@ -382,6 +519,9 @@ if (p.animator != null && p.animator.isHuman)
         // Impact
         StartCoroutine(Shake(0.6f, 0.35f));
 
+        victimInAir = true;
+        victim.flail = true;
+
         Quaternion lie = Quaternion.Euler(-90, 0, 0);
 
         Quaternion carRot0 = hitCar.rotation;
@@ -410,10 +550,15 @@ if (p.animator != null && p.animator.isHuman)
             victim.model.localRotation = Quaternion.Slerp(
                 Quaternion.identity, lie, tp);
 
-            victim.model.localPosition = new Vector3(0, 0.2f * tp, 0);
+            victim.model.localPosition =
+                victim.baseModelPos + new Vector3(0, 0.2f * tp, 0);
 
             yield return null;
         }
+
+        // Victim has landed, snap to the ground from now on
+        victimInAir = false;
+        victim.flail = false;
 
         // Driver gets out
         yield return new WaitForSeconds(0.8f);
@@ -741,50 +886,112 @@ if (p.animator != null && p.animator.isHuman)
             StopSwing(ps[i], ps[i] != driverP);
     }
 
-    // Imported characters use Animator instead of primitive limb pivots.
-    // Walking animation controllers can be connected later.
+    // ------------------------------------------------------------
+    // CODE ANIMATION
+    // ------------------------------------------------------------
 
+    Quaternion RelRot(Quaternion modelRot, Transform bone)
+    {
+        if (bone == null)
+            return Quaternion.identity;
+
+        return Quaternion.Inverse(modelRot) * bone.rotation;
+    }
+
+    // Rotates an arm so it hangs down if the rig's rest pose has it out to the side
+    void LowerArm(Person p, Transform upper, Transform lower)
+    {
+        if (upper == null || lower == null)
+            return;
+
+        Vector3 down = -p.model.up;
+        Vector3 dir = (lower.position - upper.position).normalized;
+
+        if (Vector3.Angle(dir, down) < 20f)
+            return;
+
+        Vector3 outward = Vector3.ProjectOnPlane(dir, p.model.up).normalized;
+        Vector3 target = (down + outward * 0.15f).normalized;
+
+        upper.rotation = Quaternion.FromToRotation(dir, target) * upper.rotation;
+    }
+
+    // Called every frame a character is walking
     void Swing(Person p, bool arms)
-{
-    if (p == null)
-        return;
+    {
+        if (p != null)
+            p.walkFrame = Time.frameCount;
+    }
 
-    float movement = Mathf.Sin(Time.time * 8f) * 25f;
+    void StopSwing(Person p, bool arms)
+    {
+        if (p != null)
+            p.walkFrame = -1;
+    }
 
-    if (p.leftArm != null)
-        p.leftArm.localRotation =
-            p.leftArmBase * Quaternion.Euler(movement, 0, 0);
+    // Sets bone rotations from code. Runs in LateUpdate.
+    // Angles are degrees around the model's right axis:
+    // negative = limb swings forward, positive = backward.
+    void ApplyPose(Person p)
+    {
+        if (p == null || !p.hasBones || !p.root.gameObject.activeInHierarchy)
+            return;
 
-    if (p.rightArm != null)
-        p.rightArm.localRotation =
-            p.rightArmBase * Quaternion.Euler(-movement, 0, 0);
+        float la = 0f, ra = 0f, ll = 0f, rl = 0f;   // upper arm / upper leg
+        float le = 0f, re = 0f, lk = 0f, rk = 0f;   // elbow / knee bend
 
-    if (p.leftLeg != null)
-        p.leftLeg.localRotation =
-            p.leftLegBase * Quaternion.Euler(-movement, 0, 0);
+        if (p.flail)
+        {
+            // thrown by the car: arms up and waving, legs kicking
+            float f = Mathf.Sin(Time.time * 18f);
 
-    if (p.rightLeg != null)
-        p.rightLeg.localRotation =
-            p.rightLegBase * Quaternion.Euler(movement, 0, 0);
-}
+            la = -110f + f * 25f;
+            ra = -110f - f * 25f;
+            ll = 15f * f;
+            rl = -15f * f;
+            lk = 25f;
+            rk = 25f;
+        }
+        else if (p.walkFrame == Time.frameCount)
+        {
+            float ph = Time.time * 8f;
+            float m = Mathf.Sin(ph);
 
-void StopSwing(Person p, bool arms)
-{
-    if (p == null)
-        return;
+            la = m * 35f;
+            ra = -m * 35f;
+            ll = -m * 30f;
+            rl = m * 30f;
 
-    if (p.leftArm != null)
-        p.leftArm.localRotation = p.leftArmBase;
+            lk = Mathf.Max(0f, Mathf.Cos(ph)) * 40f;
+            rk = Mathf.Max(0f, -Mathf.Cos(ph)) * 40f;
 
-    if (p.rightArm != null)
-        p.rightArm.localRotation = p.rightArmBase;
+            le = -25f;
+            re = -25f;
+        }
 
-    if (p.leftLeg != null)
-        p.leftLeg.localRotation = p.leftLegBase;
+        Quaternion mr = p.model.rotation;
 
-    if (p.rightLeg != null)
-        p.rightLeg.localRotation = p.rightLegBase;
-}
+        // parents first, then children
+        SetBone(p.leftArm, mr, la, p.leftArmRel);
+        SetBone(p.leftLowerArm, mr, la + le, p.leftLowerArmRel);
+        SetBone(p.rightArm, mr, ra, p.rightArmRel);
+        SetBone(p.rightLowerArm, mr, ra + re, p.rightLowerArmRel);
+
+        SetBone(p.leftLeg, mr, ll, p.leftLegRel);
+        SetBone(p.leftLowerLeg, mr, ll + lk, p.leftLowerLegRel);
+        SetBone(p.rightLeg, mr, rl, p.rightLegRel);
+        SetBone(p.rightLowerLeg, mr, rl + rk, p.rightLowerLegRel);
+    }
+
+    void SetBone(Transform bone, Quaternion modelRot, float angle, Quaternion rel)
+    {
+        if (bone == null)
+            return;
+
+        bone.rotation = modelRot *
+                        Quaternion.AngleAxis(angle, Vector3.right) *
+                        rel;
+    }
 
     // ------------------------------------------------------------
     // VEHICLE MOVEMENT

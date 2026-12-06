@@ -62,6 +62,7 @@
     <Compile Include="Assets\StylizedCore\StylizedWoodMonsters\URP\AnimationGallery\Scripts\Controllers\GroupDisplayManager.cs" />
     <Compile Include="Assets\Scripts\level 2\Level2Manager.cs" />
     <Compile Include="Assets\Scripts\main menu\LevelSelect.cs" />
+    <Compile Include="Assets\Scripts\level 2\PatientPanelView.cs" />
     <Compile Include="Assets\StylizedCore\StylizedWoodMonsters\URP\AnimationGallery\Scripts\Core\UniversalAnimationViewer.cs" />
     <Compile Include="Assets\empty.cs" />
     <Compile Include="Assets\Scripts\level 1\MissionChecklistUI.cs" />
